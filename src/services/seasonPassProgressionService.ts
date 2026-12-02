@@ -41,6 +41,35 @@ export async function awardPassXp(
     const season = await getCurrentSeasonPass(now);
     await ensureUserPassProgress(userId, season._id);
 
+    const sortedTiers = [...(season.tiers ?? [])].sort((a, b) => a.level - b.level);
+    const thresholds: number[] = [];
+    let runningXp = 0;
+    for (const tier of sortedTiers) {
+        runningXp += tier.xpRequired ?? PASS_XP_PER_LEVEL;
+        thresholds.push(runningXp);
+    }
+    const levelExpr = thresholds.length > 0
+        ? {
+              $add: [
+                  1,
+                  {
+                      $size: {
+                          $filter: {
+                              input: thresholds,
+                              as: 'req',
+                              cond: { $gte: ['$totalPassXp', '$$req'] },
+                          },
+                      },
+                  },
+              ],
+          }
+        : {
+              $add: [
+                  { $floor: { $divide: ['$totalPassXp', PASS_XP_PER_LEVEL] } },
+                  1,
+              ],
+          };
+
     const updated = await UserPassProgress.findOneAndUpdate(
         { user: userId, seasonPass: season._id },
         [
@@ -54,12 +83,7 @@ export async function awardPassXp(
                     highestLevelReached: {
                         $max: [
                             { $ifNull: ['$highestLevelReached', 1] },
-                            {
-                                $add: [
-                                    { $floor: { $divide: ['$totalPassXp', PASS_XP_PER_LEVEL] } },
-                                    1,
-                                ],
-                            },
+                            levelExpr,
                         ],
                     },
                 },
@@ -226,7 +250,7 @@ export async function claimQuestReward(
         }
     }
 
-    const dto = toProgressDTO(finalDoc);
+    const dto = toProgressDTO(finalDoc, season.tiers);
     return {
         message: 'Nhận thưởng nhiệm vụ thành công!',
         progress: dto,

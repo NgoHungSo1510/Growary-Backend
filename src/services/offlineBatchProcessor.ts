@@ -12,6 +12,7 @@ import {
     claimTierReward,
     claimAllAvailableRewards,
     claimOverflowChests,
+    withdrawVault,
 } from './seasonPassClaimService';
 import { claimQuestReward } from './seasonPassProgressionService';
 import { settleOfflineQuizAttempt } from './quizOfflineService';
@@ -184,6 +185,11 @@ export async function processSingleOfflineAction(
                 const questCode = String(action.payload.questCode || '');
                 await claimQuestReward(userId, questCode);
             }
+            return {};
+        }
+
+        case 'WITHDRAW_VAULT': {
+            await withdrawVault(userId);
             return {};
         }
 

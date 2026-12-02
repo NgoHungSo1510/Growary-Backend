@@ -25,7 +25,7 @@ const settleSeasonBatch = async (
         };
     }> = [];
     const notifications: Array<{
-        user: Types.ObjectId;
+        userId: Types.ObjectId;
         title: string;
         message: string;
         type: 'reward';
@@ -34,7 +34,7 @@ const settleSeasonBatch = async (
 
     for (const progress of batch) {
         progressIds.push(progress._id);
-        const metrics = calculateLevelMetrics(progress.totalPassXp ?? 0);
+        const metrics = calculateLevelMetrics(progress.totalPassXp ?? 0, season.tiers);
         const highestLevel = Math.max(metrics.currentLevel, progress.highestLevelReached ?? 1);
         const rank = getSeasonRankInfo(highestLevel);
         const vaultLeft = Math.max(0, progress.vaultCoins ?? 0);
@@ -68,7 +68,7 @@ const settleSeasonBatch = async (
         const vaultNote =
             vaultLeft > 0 ? ` và tất toán ${vaultLeft} Xu từ Két Sắt Mùa vào ví.` : '.';
         notifications.push({
-            user: progress.user,
+            userId: progress.user,
             title: `Tổng kết ${season.title}`,
             message: `Bạn đạt Cấp ${highestLevel} (${rank.icon} ${rank.title}), nhận huy hiệu mùa${vaultNote}`,
             type: 'reward',
