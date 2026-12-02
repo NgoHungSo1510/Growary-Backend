@@ -3,6 +3,7 @@ import { User, SystemConfig, SpecialItem, MysteryBox, UserInventory } from '../.
 import { AuthRequest } from '../../middleware/auth';
 import { getVipTiersConfig } from '../../utils/vipUtils';
 import { getAdminUserWarehouseInventory } from '../../services/adminInventoryService';
+import { notifyRewardReceived } from '../../services/rewardNotificationService';
 
 const router = Router();
 
@@ -184,6 +185,11 @@ router.post('/inventory/grant', async (req: AuthRequest, res: Response): Promise
         }
 
         await inventory.save();
+        await notifyRewardReceived({
+            userId: String(userId),
+            title: '🎁 Quà tặng từ Admin',
+            message: `Bạn nhận được +${quantity} ${itemType === 'mystery_box' ? 'Rương bí ẩn' : 'vật phẩm đặc biệt'} vào Kho Đồ.${reason ? ` Lý do: ${reason}` : ''}`,
+        });
 
         console.log(`Admin ${req.userId} granted ${quantity} ${itemType} to user ${userId}. Reason: ${reason}`);
 

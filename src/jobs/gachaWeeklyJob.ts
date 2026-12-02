@@ -148,7 +148,7 @@ export async function distributeWeeklyGachaRewards(targetWeekStart?: string): Pr
                 userId: user._id,
                 title: `🏆 Vinh Danh Top ${rank} Đua Top Gacha Tuần!`,
                 message: `Chúc mừng bạn đã đạt Top ${rank} tuần với ${entry.totalScore} điểm!\nPhần thưởng đã gửi vào Kho Đồ:\n+ ${rewardTier.box?.name || 'Rương Thưởng'}\n+ ${rewardTier.coins} Xu\n+ ${rewardTier.xp} EXP\n+ ${rewardTier.tickets} Vé Gacha!`,
-                type: 'system',
+                type: 'reward',
             });
 
             winners.push({

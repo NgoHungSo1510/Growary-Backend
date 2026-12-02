@@ -86,7 +86,7 @@ export const getUserVipStatus = async (userId: string): Promise<VipStatusResult>
                     userId: user._id,
                     title: 'Chúc Mừng! Bạn Đã Lên Hạng!',
                     message: `Hạng: ${newVipTierCfg.name}\nPhần thưởng:\n+${gift.coins} coins\n+${gift.gachaTickets} Gacha Ticket\nQuyền lợi mới:\n- Cashback ${newVipTierCfg.cashbackPercent}% tích lũy tháng\nTuyệt vời!`,
-                    type: 'system'
+                    type: 'reward'
                 });
             }
         }
@@ -151,7 +151,7 @@ export const checkAndApplyVipRankUp = async (user: VipRankUpUserDoc): Promise<Vi
                         userId: user._id,
                         title: 'Chúc Mừng! Bạn Đã Lên Hạng!',
                         message: `Hạng: ${newVipTier.name}\nPhần thưởng:\n+${gift.coins} coins\n+${gift.gachaTickets} Gacha Ticket\nQuyền lợi mới:\n- Cashback ${newVipTier.cashbackPercent}% tích lũy tháng\nTuyệt vời!`,
-                        type: 'system'
+                        type: 'reward'
                     });
                 }
             }

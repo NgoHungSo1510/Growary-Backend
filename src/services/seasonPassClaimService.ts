@@ -25,6 +25,12 @@ import {
 } from './seasonPassService';
 import { awardPassXp } from './seasonPassProgressionService';
 import { recordCoinSpending } from './vipService';
+import { notifyRewardReceived } from './rewardNotificationService';
+
+const sendPassRewardNotice = (userId: string, title: string, g: PassGrantedRewards): Promise<void> => {
+    const parts = [g.coins > 0 ? `+${g.coins} Xu` : '', g.xp > 0 ? `+${g.xp} XP` : '', g.gachaTickets > 0 ? `+${g.gachaTickets} Vé` : '', g.mysteryBoxes > 0 ? `+${g.mysteryBoxes} Rương` : '', g.passXpAdded > 0 ? `+${g.passXpAdded} Pass XP` : '', g.avatarFrameIds.length > 0 ? `+Khung Avatar` : ''].filter(Boolean);
+    return notifyRewardReceived({ userId, title, message: parts.length > 0 ? `Nhận: ${parts.join(', ')}.` : title });
+};
 
 const FALLBACK_BOX_COINS: Record<PassBoxRarity, number> = {
     common: 50,
@@ -197,17 +203,9 @@ export async function unlockElitePass(userId: string): Promise<SeasonPassActionR
         },
     ]);
 
-    return buildActionResponse(
-        'Mở khóa Sổ Tinh Anh thành công!',
-        afterXp,
-        {
-            ...frameRes,
-            passXpAdded: bonusXp,
-            claimedCount: 1,
-        },
-        season.tiers,
-        remainingCoins
-    );
+    const eliteGranted: PassGrantedRewards = { ...frameRes, passXpAdded: bonusXp, claimedCount: 1 };
+    await sendPassRewardNotice(userId, '👑 Mở khóa Sổ Tinh Anh!', eliteGranted);
+    return buildActionResponse('Mở khóa Sổ Tinh Anh thành công!', afterXp, eliteGranted, season.tiers, remainingCoins);
 }
 
 /** Atomically claim a single Free or Elite tier reward after validating level & unlock state. */
@@ -246,6 +244,7 @@ export async function claimTierReward(
     }
 
     const granted = await grantPassRewards(userId, [reward]);
+    await sendPassRewardNotice(userId, `🎫 Quà Sổ Tay Cấp ${level}`, granted);
     return buildActionResponse(`Đã nhận thưởng Cấp ${level}!`, updated, granted, season.tiers);
 }
 
@@ -298,6 +297,7 @@ export async function claimAllAvailableRewards(userId: string): Promise<SeasonPa
     }
 
     const granted = await grantPassRewards(userId, rewards);
+    await sendPassRewardNotice(userId, `🎫 Nhận ${rewards.length} phần thưởng Sổ Tay`, granted);
     return buildActionResponse(`Đã nhận ${rewards.length} phần thưởng!`, updated, granted, season.tiers);
 }
 
@@ -325,6 +325,7 @@ export async function claimOverflowChests(userId: string): Promise<SeasonPassAct
         { type: 'mystery_box', amount: unclaimed, label: 'Rương Vô Cực Vượt Cấp', boxRarity: 'legendary' },
     ]);
     granted.claimedCount = unclaimed;
+    await sendPassRewardNotice(userId, `🎁 Nhận ${unclaimed} Rương Vô Cực`, granted);
     return buildActionResponse(`Đã nhận ${unclaimed} Rương Vô Cực!`, updated, granted, season.tiers);
 }
 
@@ -382,6 +383,7 @@ export async function withdrawVault(
 
     const granted = emptyGranted(1);
     granted.coins = withdrawn;
+    await sendPassRewardNotice(userId, '🏦 Rút Két Sắt Sổ Tay', granted);
     return {
         message: `Đã rút ${withdrawn} Xu từ Két Sắt về ví!`,
         progress: dto,

@@ -4,6 +4,7 @@ import { CollectionTopic } from '../models/CollectionTopic';
 import { CollectionEntry } from '../models/CollectionEntry';
 import { User } from '../models/User';
 import { processLevelUp } from '../services/levelService';
+import { notifyRewardReceived, notifyRewardBulk } from '../services/rewardNotificationService';
 
 export const getTopics = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
@@ -64,6 +65,14 @@ export const submitEntry = async (req: AuthRequest, res: Response): Promise<void
                 entry.rewardClaimed = true;
                 await entry.save();
                 rewardGiven = { coins: reward.coins, xp: reward.xp, gachaTickets: reward.gachaTickets };
+                if (reward.coins > 0 || reward.xp > 0 || reward.gachaTickets > 0) {
+                    await notifyRewardReceived({
+                        userId: user._id.toString(),
+                        title: `🖼️ Đóng góp Bộ Sưu Tập: ${topic.title}`,
+                        message: `Ảnh của bạn được duyệt! Nhận +${reward.coins} Xu, +${reward.xp} XP${reward.gachaTickets > 0 ? `, +${reward.gachaTickets} Vé Gacha` : ''}.`,
+                        relatedId: String(topic._id),
+                    });
+                }
             }
 
             const globalApprovedCount = await CollectionEntry.countDocuments({ topicId, status: 'approved' });
@@ -73,6 +82,12 @@ export const submitEntry = async (req: AuthRequest, res: Response): Promise<void
                 if (contributors.length > 0) {
                     await User.updateMany({ _id: { $in: contributors } }, { $inc: { coins: milestone.coins, xp: milestone.xp, gachaTickets: milestone.gachaTickets, currentPoints: milestone.xp, totalPointsEarned: milestone.xp } });
                     rewardGiven.milestone = { target: milestone.target, coins: milestone.coins, xp: milestone.xp, gachaTickets: milestone.gachaTickets };
+                    await notifyRewardBulk(contributors.map((cid) => ({
+                        userId: String(cid),
+                        title: `🎯 Mốc Bộ Sưu Tập: ${topic.title}`,
+                        message: `Đạt ${milestone.target} ảnh! Cộng đồng nhận +${milestone.coins} Xu, +${milestone.xp} XP${milestone.gachaTickets > 0 ? `, +${milestone.gachaTickets} Vé Gacha` : ''}.`,
+                        relatedId: String(topic._id),
+                    })));
                 }
             }
 
@@ -88,6 +103,12 @@ export const submitEntry = async (req: AuthRequest, res: Response): Promise<void
                     };
                     if (share.coins > 0 || share.xp > 0 || share.gachaTickets > 0) {
                         await User.updateMany({ _id: { $in: contributors } }, { $inc: { coins: share.coins, xp: share.xp, currentPoints: share.xp, totalPointsEarned: share.xp, gachaTickets: share.gachaTickets } });
+                        await notifyRewardBulk(contributors.map((cid) => ({
+                            userId: String(cid),
+                            title: `🏆 Hoàn thành Bộ Sưu Tập: ${topic.title}`,
+                            message: `Chia thưởng hoàn thành tầng: +${share.coins} Xu, +${share.xp} XP${share.gachaTickets > 0 ? `, +${share.gachaTickets} Vé Gacha` : ''}.`,
+                            relatedId: String(topic._id),
+                        })));
                     }
                 }
                 await topic.save();

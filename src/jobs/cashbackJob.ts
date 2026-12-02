@@ -55,7 +55,7 @@ export const processMonthlyCashback = async (): Promise<void> => {
                     userId: updatedUser._id,
                     title: `Sao Kê Hoàn Tiền VIP Tháng ${prevMonthNum}/${prevYear}`,
                     message: `Hạng: ${vipTierConfig.name}\nTổng chi tháng: ${monthlySpending} coins\nCashback ${vipTierConfig.cashbackPercent}%: ${cashbackAmount} coins\n-> ${cashbackAmount} coins đã được cộng vào tài khoản của bạn!`,
-                    type: 'system' as const
+                    type: 'reward' as const
                 });
             }
         }

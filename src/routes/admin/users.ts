@@ -5,6 +5,7 @@ import { AuthRequest } from '../../middleware/auth';
 import { escapeRegex } from '../../constants';
 import { processLevelUp } from '../../services/levelService';
 import { getAdminUserProfileDetail } from '../../services/adminUserProfileService';
+import { notifyRewardReceived } from '../../services/rewardNotificationService';
 import { validate } from '../../middleware/validate';
 import { adjustPointsSchema, updateUserSchema, ALLOWED_USER_SORTS } from '../../validators/userValidator';
 
@@ -86,6 +87,13 @@ router.patch('/users/:id/points', validate(adjustPointsSchema), async (req: Auth
         if (amount > 0) user.totalPointsEarned += amount;
         if (user.currentPoints < 0) user.currentPoints = 0;
         await user.save();
+        if (amount > 0) {
+            await notifyRewardReceived({
+                userId: user._id.toString(),
+                title: '🪙 Quà cộng điểm từ Admin',
+                message: `Bạn được cộng +${amount} Xu & EXP.${reason ? ` Lý do: ${reason}` : ''}`,
+            });
+        }
 
         console.log(`Admin ${req.userId} adjusted ${user.username} points by ${amount}. Reason: ${reason || 'N/A'}`);
         res.json({ user, message: `Points adjusted by ${amount}` });

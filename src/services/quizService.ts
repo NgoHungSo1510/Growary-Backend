@@ -26,6 +26,7 @@ import {
     ScoredAnswer,
 } from '../utils/quizScoring';
 import { buildSessionDTO, buildCompleteResult } from './quizSessionHelper';
+import { notifyRewardReceived } from './rewardNotificationService';
 
 
 /**
@@ -479,6 +480,14 @@ export async function finalizeQuizAttempt(
             levelUps = levelRewards.levelUps;
         }
         await user.save();
+        if (summary.coinsEarned > 0 || summary.xpEarned > 0 || summary.ticketsEarned > 0) {
+            await notifyRewardReceived({
+                userId,
+                title: summary.ticketsEarned > 0 ? '🏆 Hoàn hảo Quiz! +1 Vé Gacha' : '🧠 Hoàn thành Quiz',
+                message: `Đạt ${summary.totalCorrect}/${attempt.answers.length} câu: +${summary.coinsEarned} Xu, +${summary.xpEarned} XP${summary.ticketsEarned > 0 ? `, +${summary.ticketsEarned} Vé Gacha` : ''}.`,
+                relatedId: attempt._id.toString(),
+            });
+        }
     }
 
     return buildCompleteResult(updated, summary, levelUps, false);

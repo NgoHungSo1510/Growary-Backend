@@ -2,6 +2,7 @@ import { User, MilestoneReward, Voucher } from '../models';
 import { v4 as uuidv4 } from 'uuid';
 import mongoose from 'mongoose';
 import { GrantedRewards } from '../types';
+import { notifyRewardReceived } from '../services/rewardNotificationService';
 
 export async function checkAndGrantMilestones(userId: string | mongoose.Types.ObjectId): Promise<GrantedRewards> {
     const rewards: GrantedRewards = { coins: 0, gachaTickets: 0, items: [], levelUps: [] };
@@ -12,6 +13,7 @@ export async function checkAndGrantMilestones(userId: string | mongoose.Types.Ob
     const milestones = await MilestoneReward.find().populate('rewardItems');
 
     let isModified = false;
+    const claimedNotices: Array<{ title: string; message: string; relatedId: string }> = [];
 
     for (const m of milestones) {
         // Skip if already claimed
@@ -57,11 +59,19 @@ export async function checkAndGrantMilestones(userId: string | mongoose.Types.Ob
             // Mark as claimed
             user.claimedMilestones.push(m._id as any);
             isModified = true;
+            claimedNotices.push({
+                title: `🏅 Đạt mốc Streak ${m.target} ngày`,
+                message: `Nhận +${m.coins || 0} Xu${m.gachaTickets > 0 ? `, +${m.gachaTickets} Vé Gacha` : ''}${m.rewardItems?.length ? `, +${m.rewardItems.length} vật phẩm` : ''}.`,
+                relatedId: m._id.toString(),
+            });
         }
     }
 
     if (isModified) {
         await user.save();
+        for (const notice of claimedNotices) {
+            await notifyRewardReceived({ userId: user._id.toString(), ...notice });
+        }
     }
     return rewards;
 }
