@@ -1,0 +1,117 @@
+import { z } from 'zod';
+
+const objectIdRegex = /^[0-9a-fA-F]{24}$/;
+
+const optionalObjectIdSchema = z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().regex(objectIdRegex, 'ID tham chiếu không hợp lệ').optional()
+);
+
+export const gachaItemTypeSchema = z.enum([
+    'coins',
+    'xp',
+    'tickets',
+    'item',
+    'mystery_box',
+    'special_item',
+]);
+
+export const gachaRaritySchema = z.enum(['normal', 'rare', 'epic', 'legend']);
+export const gachaRewardFormSchema = z.enum(['full', 'fragment']);
+
+const gachaItemBaseSchema = z.object({
+    name: z
+        .string({ message: 'Tên vật phẩm là bắt buộc' })
+        .trim()
+        .min(1, 'Tên vật phẩm không được để trống')
+        .max(120, 'Tên vật phẩm tối đa 120 ký tự'),
+    description: z.string().trim().max(500, 'Mô tả tối đa 500 ký tự').optional(),
+    type: gachaItemTypeSchema,
+    value: z.number().min(0, 'Giá trị không được âm').optional(),
+    quantity: z.number().int('Số lượng phải là số nguyên').min(1, 'Số lượng tối thiểu là 1').optional(),
+    rewardId: optionalObjectIdSchema,
+    mysteryBoxId: optionalObjectIdSchema,
+    specialItemId: optionalObjectIdSchema,
+    rewardForm: gachaRewardFormSchema.optional(),
+    rarity: gachaRaritySchema,
+    probability: z
+        .number({ message: 'Xác suất phải là số' })
+        .min(0, 'Xác suất tối thiểu là 0')
+        .max(100, 'Xác suất tối đa là 100'),
+    tier: z
+        .number({ message: 'Tầng phải là số' })
+        .int('Tầng phải là số nguyên')
+        .min(1, 'Tầng tối thiểu là 1')
+        .max(10, 'Tầng tối đa là 10'),
+    imageUrl: z.string().trim().max(500, 'URL ảnh tối đa 500 ký tự').optional(),
+    isActive: z.boolean().optional().default(true),
+});
+
+function validateTypeSpecificFields(
+    data: {
+        type?: z.infer<typeof gachaItemTypeSchema>;
+        value?: number;
+        rewardId?: string;
+        mysteryBoxId?: string;
+        specialItemId?: string;
+        rewardForm?: z.infer<typeof gachaRewardFormSchema>;
+    },
+    ctx: z.RefinementCtx
+): void {
+    if (!data.type) return;
+
+    if (data.type === 'mystery_box' && !data.mysteryBoxId) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['mysteryBoxId'],
+            message: 'Vui lòng chọn Rương Bí Ẩn khi loại quà là mystery_box',
+        });
+    }
+
+    if (data.type === 'special_item') {
+        if (!data.specialItemId) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['specialItemId'],
+                message: 'Vui lòng chọn Vật phẩm kho khi loại quà là special_item',
+            });
+        }
+        if (!data.rewardForm) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['rewardForm'],
+                message: 'Vui lòng chọn dạng thưởng (full hoặc fragment)',
+            });
+        }
+    }
+
+    if (data.type === 'item' && !data.rewardId) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['rewardId'],
+            message: 'Vui lòng chọn Vật phẩm Shop khi loại quà là item',
+        });
+    }
+
+    if (
+        (data.type === 'coins' || data.type === 'xp' || data.type === 'tickets') &&
+        (data.value === undefined || data.value <= 0)
+    ) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['value'],
+            message: 'Mức thưởng phải lớn hơn 0',
+        });
+    }
+}
+
+export const createGachaItemSchema = gachaItemBaseSchema.superRefine((data, ctx) => {
+    validateTypeSpecificFields(data, ctx);
+});
+
+export const updateGachaItemSchema = gachaItemBaseSchema.partial().superRefine((data, ctx) => {
+    validateTypeSpecificFields(data, ctx);
+});
+
+export type CreateGachaItemInput = z.infer<typeof createGachaItemSchema>;
+export type UpdateGachaItemInput = z.infer<typeof updateGachaItemSchema>;

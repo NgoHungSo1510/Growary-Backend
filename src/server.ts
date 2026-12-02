@@ -32,6 +32,7 @@ import { startStreakCronJob, startBossSchedulerJob, startCollectionPenaltyJob } 
 import { startCashbackJob } from './jobs/cashbackJob';
 import { startShopEventCronJob } from './jobs/shopEventJob';
 import { startGachaWeeklyCronJob } from './jobs/gachaWeeklyJob';
+import { startGachaTierDecayCron } from './services/gachaTierService';
 import { startAutoBackupCronJob } from './jobs/autoBackup';
 import { startSeasonPassCronJob } from './jobs/seasonPassJob';
 import { startAutoApproveCronJob } from './jobs/autoApproveJob';
@@ -119,6 +120,7 @@ const startServer = async () => {
         startCashbackJob();
         startShopEventCronJob();
         startGachaWeeklyCronJob();
+        startGachaTierDecayCron();
         startAutoBackupCronJob();
         startSeasonPassCronJob();
         startAutoApproveCronJob();

@@ -6,6 +6,7 @@ import { processLevelUp } from '../services/levelService';
 import * as gachaRevampService from '../services/gachaRevampService';
 import * as seasonPassHooks from '../services/seasonPassHooks';
 import { evaluateUserGachaTierDecay } from '../services/gachaTierService';
+import { formatGachaItemDTO, grantGachaWarehouseReward } from '../services/gachaWheelAdminService';
 import { GachaItemRarity } from '@shared';
 
 function seededRandom(seed: number) {
@@ -45,15 +46,19 @@ export const getGachaItems = async (
             return;
         }
         await evaluateUserGachaTierDecay(user);
-        let items = await GachaItem.find({ isActive: true, tier: user.gachaTier }).lean();
+        let items = await GachaItem.find({ isActive: true, tier: user.gachaTier })
+            .populate('rewardId mysteryBoxId specialItemId')
+            .lean();
         if (items.length === 0 && user.gachaTier > 1) {
             const highestItem = await GachaItem.findOne({ isActive: true }).sort({ tier: -1 }).lean();
             if (highestItem) {
-                items = await GachaItem.find({ isActive: true, tier: highestItem.tier }).lean();
+                items = await GachaItem.find({ isActive: true, tier: highestItem.tier })
+                    .populate('rewardId mysteryBoxId specialItemId')
+                    .lean();
             }
         }
-        items = shuffleDaily(items);
-        res.json({ items, currentTier: user.gachaTier });
+        const formattedItems = shuffleDaily(items.map((item) => formatGachaItemDTO(item)));
+        res.json({ items: formattedItems, currentTier: user.gachaTier });
     } catch (error) {
         next(error);
     }
@@ -177,7 +182,7 @@ export const spinGacha = async (
         let availableItems = await GachaItem.find({
             isActive: true,
             tier: user.gachaTier,
-        }).populate('rewardId');
+        }).populate('rewardId mysteryBoxId specialItemId');
 
         if (availableItems.length === 0 && user.gachaTier > 1) {
             const highestItem = await GachaItem.findOne({ isActive: true }).sort({ tier: -1 }).lean();
@@ -185,7 +190,7 @@ export const spinGacha = async (
                 availableItems = await GachaItem.find({
                     isActive: true,
                     tier: highestItem.tier,
-                }).populate('rewardId');
+                }).populate('rewardId mysteryBoxId specialItemId');
             }
         }
 
@@ -207,7 +212,7 @@ export const spinGacha = async (
         }
 
         user.gachaTickets -= 1;
-        let grantedItemDetails = null;
+        let grantedItemDetails: Record<string, unknown> | null = null;
 
         if (selectedItem.type === 'coins' && selectedItem.value) {
             user.coins += selectedItem.value;
@@ -233,10 +238,18 @@ export const spinGacha = async (
             });
             await voucher.save();
             grantedItemDetails = reward;
+        } else if (selectedItem.type === 'mystery_box' || selectedItem.type === 'special_item') {
+            const warehouseResult = await grantGachaWarehouseReward(user._id.toString(), selectedItem);
+            grantedItemDetails = {
+                ...warehouseResult,
+                itemType: selectedItem.type,
+                rewardForm: selectedItem.rewardForm,
+                quantity: selectedItem.quantity ?? 1,
+            };
         }
 
         let tierUpgraded = false;
-        if (selectedItem.rarity === 'legend' && selectedItem.tier === user.gachaTier) {
+        if (selectedItem.rarity === 'legend' && selectedItem.tier === user.gachaTier && user.gachaTier < 10) {
             user.gachaTier += 1;
             user.gachaTierEnteredAt = new Date();
             tierUpgraded = true;
@@ -244,15 +257,19 @@ export const spinGacha = async (
 
         await user.save();
 
+        const wonItemDto = formatGachaItemDTO(selectedItem);
+
         await GachaHistory.create({
             userId: user._id,
             gachaItemId: selectedItem._id,
             itemDetails: {
                 name: selectedItem.name,
                 type: selectedItem.type,
-                value: selectedItem.value,
+                value: selectedItem.value ?? selectedItem.quantity ?? 1,
                 rarity: selectedItem.rarity,
                 tier: selectedItem.tier,
+                rewardForm: selectedItem.rewardForm,
+                imageUrl: wonItemDto.imageUrl,
             },
         });
 
@@ -277,7 +294,7 @@ export const spinGacha = async (
 
         res.json({
             success: true,
-            wonItem: selectedItem,
+            wonItem: wonItemDto,
             grantedItemDetails,
             tierUpgraded,
             scoreGained,
