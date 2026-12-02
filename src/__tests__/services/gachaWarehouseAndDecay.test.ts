@@ -6,7 +6,8 @@ import {
     GACHA_TIER_DECAY_DAYS,
     GACHA_SAFE_LOCK_TIER,
 } from '../../services/gachaTierService';
-import { grantGachaWarehouseReward } from '../../services/gachaWheelAdminService';
+import { grantGachaWarehouseReward, updateGachaItem } from '../../services/gachaWheelAdminService';
+import { updateGachaItemSchema } from '../../validators/gachaValidator';
 import { spinGacha } from '../../controllers/gachaController';
 import {
     User,
@@ -36,6 +37,17 @@ interface MockUserDoc {
     save: jest.Mock;
 }
 
+const makeMockUser = (overrides: Partial<MockUserDoc> & { _id: Types.ObjectId; username: string; email: string; gachaTier: number; updatedAt: Date }): MockUserDoc => ({
+    gachaTierEnteredAt: null,
+    gachaTickets: 1,
+    coins: 0,
+    xp: 0,
+    currentPoints: 0,
+    totalPointsEarned: 0,
+    save: jest.fn().mockResolvedValue(true),
+    ...overrides,
+});
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 let mockUsersStore: MockUserDoc[] = [];
@@ -58,6 +70,7 @@ jest.mock('../../models', () => ({
     User: {
         findById: jest.fn(),
         find: jest.fn(),
+        bulkWrite: jest.fn(),
     },
     UserInventory: {
         findOne: jest.fn(),
@@ -67,12 +80,14 @@ jest.mock('../../models', () => ({
         find: jest.fn(),
         findOne: jest.fn(),
         findById: jest.fn(),
+        findByIdAndUpdate: jest.fn(),
     },
     GachaHistory: {
         create: jest.fn(),
     },
     Notification: {
         create: jest.fn(),
+        insertMany: jest.fn(),
     },
     Voucher: {
         create: jest.fn(),
@@ -122,6 +137,20 @@ function setupInMemoryModelMocks(): void {
             then: (resolve: (val: MockUserDoc[]) => unknown) => Promise.resolve(resolve(result)),
         };
     });
+
+    (User.bulkWrite as jest.Mock).mockImplementation(
+        (ops: Array<{ updateOne: { filter: { _id: Types.ObjectId | string }; update: { $set: Partial<MockUserDoc> } } }>) => {
+            for (const op of ops) {
+                const target = mockUsersStore.find(
+                    (u) => u._id.toString() === op.updateOne.filter._id.toString()
+                );
+                if (target) {
+                    Object.assign(target, op.updateOne.update.$set);
+                }
+            }
+            return Promise.resolve({ modifiedCount: ops.length });
+        }
+    );
 
     (UserInventory.findOne as jest.Mock).mockImplementation((query: { user: unknown }) => {
         if (!mockInventoryDoc || mockInventoryDoc.user.toString() !== String(query.user)) {
@@ -177,6 +206,7 @@ function setupInMemoryModelMocks(): void {
     );
 
     (Notification.create as jest.Mock).mockResolvedValue({ _id: new Types.ObjectId() });
+    (Notification.insertMany as jest.Mock).mockResolvedValue([]);
     (GachaHistory.create as jest.Mock).mockImplementation((doc: unknown) =>
         Promise.resolve({ _id: new Types.ObjectId(), ...(doc as object) })
     );
@@ -194,20 +224,14 @@ describe('Gacha Warehouse Integration & 10-Tier Decay', () => {
 
     it('should decay tier 2 to tier 1 after 14 days', async () => {
         const userId = new Types.ObjectId();
-        const userDoc: MockUserDoc = {
+        const userDoc = makeMockUser({
             _id: userId,
             username: 'tier2_user',
             email: 'tier2@growary.test',
             gachaTier: 2,
             gachaTierEnteredAt: new Date(fixedNow.getTime() - GACHA_TIER_DECAY_DAYS * DAY_MS - 1000),
-            gachaTickets: 1,
-            coins: 0,
-            xp: 0,
-            currentPoints: 0,
-            totalPointsEarned: 0,
             updatedAt: fixedNow,
-            save: jest.fn().mockResolvedValue(true),
-        };
+        });
         mockUsersStore.push(userDoc);
 
         const result = await evaluateUserGachaTierDecay(userId.toString(), fixedNow);
@@ -229,20 +253,14 @@ describe('Gacha Warehouse Integration & 10-Tier Decay', () => {
 
     it('should decay tier 5 to tier 4 after 14 days and never drop below tier 3 safe lock', async () => {
         const userId = new Types.ObjectId();
-        const userDoc: MockUserDoc = {
+        const userDoc = makeMockUser({
             _id: userId,
             username: 'tier5_user',
             email: 'tier5@growary.test',
             gachaTier: 5,
             gachaTierEnteredAt: new Date(fixedNow.getTime() - 15 * DAY_MS),
-            gachaTickets: 1,
-            coins: 0,
-            xp: 0,
-            currentPoints: 0,
-            totalPointsEarned: 0,
             updatedAt: fixedNow,
-            save: jest.fn().mockResolvedValue(true),
-        };
+        });
         mockUsersStore.push(userDoc);
 
         const res5to4 = await evaluateUserGachaTierDecay(userId.toString(), fixedNow);
@@ -267,20 +285,14 @@ describe('Gacha Warehouse Integration & 10-Tier Decay', () => {
 
     it('should keep tier 3 locked indefinitely even after 60 days', async () => {
         const userId = new Types.ObjectId();
-        const userDoc: MockUserDoc = {
+        const userDoc = makeMockUser({
             _id: userId,
             username: 'tier3_locked',
             email: 'tier3@growary.test',
             gachaTier: 3,
             gachaTierEnteredAt: new Date(fixedNow.getTime() - 60 * DAY_MS),
-            gachaTickets: 1,
-            coins: 0,
-            xp: 0,
-            currentPoints: 0,
-            totalPointsEarned: 0,
             updatedAt: fixedNow,
-            save: jest.fn().mockResolvedValue(true),
-        };
+        });
         mockUsersStore.push(userDoc);
 
         const evalRes = await evaluateUserGachaTierDecay(userId.toString(), fixedNow);
@@ -298,36 +310,26 @@ describe('Gacha Warehouse Integration & 10-Tier Decay', () => {
 
     it('should backfill missing gachaTierEnteredAt without decaying immediately and be idempotent on repeated manual runs', async () => {
         const legacyUserId = new Types.ObjectId();
-        const legacyUser: MockUserDoc = {
+        const legacyUser = makeMockUser({
             _id: legacyUserId,
             username: 'legacy_tier4',
             email: 'legacy@growary.test',
             gachaTier: 4,
             gachaTierEnteredAt: null,
             gachaTickets: 2,
-            coins: 0,
-            xp: 0,
-            currentPoints: 0,
-            totalPointsEarned: 0,
             updatedAt: new Date(fixedNow.getTime() - 40 * DAY_MS),
-            save: jest.fn().mockResolvedValue(true),
-        };
+        });
 
         const staleUserId = new Types.ObjectId();
-        const staleUser: MockUserDoc = {
+        const staleUser = makeMockUser({
             _id: staleUserId,
             username: 'stale_tier6',
             email: 'stale@growary.test',
             gachaTier: 6,
             gachaTierEnteredAt: new Date(fixedNow.getTime() - 20 * DAY_MS),
             gachaTickets: 2,
-            coins: 0,
-            xp: 0,
-            currentPoints: 0,
-            totalPointsEarned: 0,
             updatedAt: fixedNow,
-            save: jest.fn().mockResolvedValue(true),
-        };
+        });
         mockUsersStore.push(legacyUser, staleUser);
 
         const previewBefore = await previewGachaTierDecay(fixedNow);
@@ -471,5 +473,102 @@ describe('Gacha Warehouse Integration & 10-Tier Decay', () => {
         );
         expect(fullEntry?.quantity).toBe(1);
         expect(fragEntry?.quantity).toBe(5);
+    });
+
+    it('should guard $push with $not $elemMatch and retry $inc on E11000 duplicate key race', async () => {
+        const userId = new Types.ObjectId().toString();
+        const boxId = new Types.ObjectId();
+        let attempt = 0;
+
+        (UserInventory.findOneAndUpdate as jest.Mock).mockImplementation(
+            (query: { items?: { $elemMatch?: unknown; $not?: { $elemMatch?: unknown } } }) => {
+                attempt++;
+                if (attempt === 1) {
+                    // Step 1: initial $inc misses (doc/item doesn't exist yet)
+                    expect(query.items?.$elemMatch).toBeDefined();
+                    return Promise.resolve(null);
+                }
+                if (attempt === 2) {
+                    // Step 2: guarded $push must use $not: { $elemMatch } and simulate E11000 race
+                    expect(query.items?.$not?.$elemMatch).toMatchObject({
+                        itemType: 'mystery_box',
+                        mysteryBox: boxId,
+                    });
+                    const dupErr = Object.assign(new Error('E11000 duplicate key error'), { code: 11000 });
+                    return Promise.reject(dupErr);
+                }
+                // Step 3: retry $inc succeeds after concurrent writer created the doc/item
+                expect(query.items?.$elemMatch).toMatchObject({
+                    itemType: 'mystery_box',
+                    mysteryBox: boxId,
+                });
+                return Promise.resolve({
+                    user: userId,
+                    items: [{ itemType: 'mystery_box', mysteryBox: boxId, quantity: 2 }],
+                });
+            }
+        );
+
+        const res = await grantGachaWarehouseReward(userId, {
+            _id: new Types.ObjectId(),
+            name: 'Rương Đồng Cỏ',
+            type: 'mystery_box',
+            mysteryBoxId: boxId,
+            quantity: 1,
+        } as never);
+
+        expect(res.addedToInventory).toBe(true);
+        expect(attempt).toBe(3);
+    });
+
+    it('should execute batch decay via bulkWrite + insertMany and still count committed decays if notifications fail', async () => {
+        const u1 = new Types.ObjectId();
+        const u2 = new Types.ObjectId();
+        mockUsersStore.push(
+            makeMockUser({
+                _id: u1,
+                username: 'batch_decay',
+                email: 'b1@growary.test',
+                gachaTier: 5,
+                gachaTierEnteredAt: new Date(fixedNow.getTime() - 16 * DAY_MS),
+                updatedAt: fixedNow,
+            }),
+            makeMockUser({
+                _id: u2,
+                username: 'batch_backfill',
+                email: 'b2@growary.test',
+                gachaTier: 4,
+                gachaTierEnteredAt: null,
+                updatedAt: fixedNow,
+            })
+        );
+
+        (Notification.insertMany as jest.Mock).mockRejectedValueOnce(new Error('Notification write failed'));
+
+        const res = await runBatchGachaTierDecay(fixedNow);
+
+        expect(User.bulkWrite).toHaveBeenCalledTimes(1);
+        expect(Notification.insertMany).toHaveBeenCalledTimes(1);
+        expect(res.decayedCount).toBe(1);
+        expect(res.backfilledCount).toBe(1);
+        expect(res.decayedUsers).toHaveLength(1);
+        expect(res.decayedUsers[0].nextTier).toBe(4);
+    });
+
+    it('should not default isActive to true on partial update and should validate ref against existing type when type is omitted', async () => {
+        const parsed = updateGachaItemSchema.parse({ probability: 25 });
+        expect(parsed.isActive).toBeUndefined();
+
+        const itemId = new Types.ObjectId().toString();
+        const missingBoxId = new Types.ObjectId().toString();
+        (GachaItem.findById as jest.Mock).mockResolvedValueOnce({
+            _id: itemId,
+            type: 'mystery_box',
+        });
+        (MysteryBox.findById as jest.Mock).mockResolvedValueOnce(null);
+
+        await expect(updateGachaItem(itemId, { mysteryBoxId: missingBoxId })).rejects.toThrow(
+            /Mystery box not found/i
+        );
     });
 });

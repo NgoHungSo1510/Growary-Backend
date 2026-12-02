@@ -44,7 +44,7 @@ const TEN_TIER_WHEEL_SPECS: SeedItemSpec[] = [
     { name: 'Mảnh Vé Giảm Giá 5k x2', description: '2 mảnh Vé Giảm Giá 5k vào Kho', type: 'special_item', specialType: 'discount_5k', rewardForm: 'fragment', quantity: 2, rarity: 'rare', probability: 20, tier: 3 },
     { name: 'Rương Bạc Sáng Bóng', description: 'Rương Hiếm vào Kho cá nhân', type: 'mystery_box', boxItemType: 'box_rare_1', boxFallbackRarity: 'rare', quantity: 1, rarity: 'epic', probability: 12, tier: 3 },
     { name: 'Mảnh Voucher Trà Sữa 30k x2', description: '2 mảnh Voucher Trà Sữa 30k', type: 'special_item', specialType: 'frag_trasua', rewardForm: 'fragment', quantity: 2, rarity: 'epic', probability: 10, tier: 3 },
-    { name: 'Chìa Khóa Tầng 4 (Túi Xu Đồng)', description: 'Vé Giảm Giá 3k nguyên vẹn + Thăng Tầng 4', type: 'special_item', specialType: 'discount_3k', rewardForm: 'full', quantity: 1, rarity: 'legend', probability: 3, tier: 3 },
+    { name: 'Chìa Khóa Tầng 4 (Vé Giảm Giá 3k)', description: 'Vé Giảm Giá 3k nguyên vẹn + Thăng Tầng 4', type: 'special_item', specialType: 'discount_3k', rewardForm: 'full', quantity: 1, rarity: 'legend', probability: 3, tier: 3 },
 
     // TIER 4 (sum = 100)
     { name: '60 Xu Tầng 4', description: 'Nhận ngay 60 Xu', type: 'coins', value: 60, rarity: 'normal', probability: 28, tier: 4 },

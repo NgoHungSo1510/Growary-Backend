@@ -44,7 +44,7 @@ const gachaItemBaseSchema = z.object({
         .min(1, 'Tầng tối thiểu là 1')
         .max(10, 'Tầng tối đa là 10'),
     imageUrl: z.string().trim().max(500, 'URL ảnh tối đa 500 ký tự').optional(),
-    isActive: z.boolean().optional().default(true),
+    isActive: z.boolean().optional(),
 });
 
 function validateTypeSpecificFields(
@@ -105,9 +105,13 @@ function validateTypeSpecificFields(
     }
 }
 
-export const createGachaItemSchema = gachaItemBaseSchema.superRefine((data, ctx) => {
-    validateTypeSpecificFields(data, ctx);
-});
+export const createGachaItemSchema = gachaItemBaseSchema
+    .extend({
+        isActive: z.boolean().optional().default(true),
+    })
+    .superRefine((data, ctx) => {
+        validateTypeSpecificFields(data, ctx);
+    });
 
 export const updateGachaItemSchema = gachaItemBaseSchema.partial().superRefine((data, ctx) => {
     validateTypeSpecificFields(data, ctx);

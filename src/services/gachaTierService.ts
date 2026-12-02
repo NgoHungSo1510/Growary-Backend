@@ -48,12 +48,16 @@ async function applyDecayToUser(
     user.gachaTierEnteredAt = now;
     await user.save();
 
-    await Notification.create({
-        userId: user._id,
-        title: '⚠️ Hạ Tầng Vòng Quay May Mắn',
-        message: `Do đã qua ${GACHA_TIER_DECAY_DAYS} ngày kể từ chu kỳ trước, bạn đã được chuyển từ Tầng ${previousTier} về Tầng ${nextTier}. Hãy quay trúng vật phẩm Huyền Thoại để thăng tầng và giữ vững chốt an toàn Tầng ${GACHA_SAFE_LOCK_TIER}!`,
-        type: 'system',
-    });
+    try {
+        await Notification.create({
+            userId: user._id,
+            title: '⚠️ Hạ Tầng Vòng Quay May Mắn',
+            message: `Do đã qua ${GACHA_TIER_DECAY_DAYS} ngày kể từ chu kỳ trước, bạn đã được chuyển từ Tầng ${previousTier} về Tầng ${nextTier}. Hãy quay trúng vật phẩm Huyền Thoại để thăng tầng và giữ vững chốt an toàn Tầng ${GACHA_SAFE_LOCK_TIER}!`,
+            type: 'system',
+        });
+    } catch (error) {
+        console.error(`❌ [GachaTierDecay] Lỗi gửi notification cho user ${String(user._id)}:`, error);
+    }
 }
 
 /**
@@ -175,11 +179,25 @@ export async function previewGachaTierDecay(now: Date = new Date()): Promise<Gac
 export async function runBatchGachaTierDecay(now: Date = new Date()): Promise<GachaTierDecayRunResultDTO> {
     const users = await User.find({
         gachaTier: { $gt: 1, $ne: GACHA_SAFE_LOCK_TIER },
-    });
+    })
+        .select('username email gachaTier gachaTierEnteredAt')
+        .lean();
 
     let decayedCount = 0;
     let backfilledCount = 0;
     const decayedUsers: GachaTierDecayCandidateDTO[] = [];
+    const bulkOps: Array<{
+        updateOne: {
+            filter: { _id: unknown };
+            update: { $set: { gachaTier?: number; gachaTierEnteredAt: Date } };
+        };
+    }> = [];
+    const notifications: Array<{
+        userId: unknown;
+        title: string;
+        message: string;
+        type: 'system';
+    }> = [];
 
     for (const user of users) {
         try {
@@ -187,8 +205,12 @@ export async function runBatchGachaTierDecay(now: Date = new Date()): Promise<Ga
             if (currentTier <= 1 || currentTier === GACHA_SAFE_LOCK_TIER) continue;
 
             if (!user.gachaTierEnteredAt) {
-                user.gachaTierEnteredAt = now;
-                await user.save();
+                bulkOps.push({
+                    updateOne: {
+                        filter: { _id: user._id },
+                        update: { $set: { gachaTierEnteredAt: now } },
+                    },
+                });
                 backfilledCount++;
                 continue;
             }
@@ -200,7 +222,18 @@ export async function runBatchGachaTierDecay(now: Date = new Date()): Promise<Ga
             const nextTier = computeNextTierOnDecay(currentTier);
             if (nextTier === currentTier) continue;
 
-            await applyDecayToUser(user, currentTier, nextTier, now);
+            bulkOps.push({
+                updateOne: {
+                    filter: { _id: user._id },
+                    update: { $set: { gachaTier: nextTier, gachaTierEnteredAt: now } },
+                },
+            });
+            notifications.push({
+                userId: user._id,
+                title: '⚠️ Hạ Tầng Vòng Quay May Mắn',
+                message: `Do đã qua ${GACHA_TIER_DECAY_DAYS} ngày kể từ chu kỳ trước, bạn đã được chuyển từ Tầng ${currentTier} về Tầng ${nextTier}. Hãy quay trúng vật phẩm Huyền Thoại để thăng tầng và giữ vững chốt an toàn Tầng ${GACHA_SAFE_LOCK_TIER}!`,
+                type: 'system',
+            });
             decayedCount++;
             decayedUsers.push({
                 userId: String(user._id),
@@ -212,7 +245,19 @@ export async function runBatchGachaTierDecay(now: Date = new Date()): Promise<Ga
                 enteredAt: enteredAt.toISOString(),
             });
         } catch (error) {
-            console.error(`❌ [GachaTierDecay] Lỗi xử lý user ${String(user._id)}:`, error);
+            console.error(`❌ [GachaTierDecay] Lỗi tính toán user ${String(user._id)}:`, error);
+        }
+    }
+
+    if (bulkOps.length > 0) {
+        await User.bulkWrite(bulkOps, { ordered: false });
+    }
+
+    if (notifications.length > 0) {
+        try {
+            await Notification.insertMany(notifications, { ordered: false });
+        } catch (notifError) {
+            console.error('❌ [GachaTierDecay] Lỗi gửi notification hàng loạt:', notifError);
         }
     }
 

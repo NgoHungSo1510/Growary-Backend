@@ -223,7 +223,18 @@ export async function createGachaItem(
  * @returns Updated GachaItemDTO
  */
 export async function updateGachaItem(id: string, payload: UpdateGachaItemInput): Promise<GachaItemDTO> {
-    await assertReferencedTargetExists(payload);
+    const existing = await GachaItem.findById(id);
+    if (!existing) {
+        throw new AppError(404, 'Gacha item not found');
+    }
+
+    const effectiveType = payload.type ?? existing.type;
+    await assertReferencedTargetExists({
+        type: effectiveType,
+        rewardId: payload.rewardId,
+        mysteryBoxId: payload.mysteryBoxId,
+        specialItemId: payload.specialItemId,
+    });
 
     const setFields: Record<string, unknown> = { ...payload };
     const unsetFields: Record<string, 1> = {};
@@ -277,9 +288,61 @@ export async function deleteGachaItem(id: string): Promise<void> {
     }
 }
 
+async function upsertOrIncrementInventoryItem(
+    userId: string,
+    itemElemMatch: Record<string, unknown>,
+    newItem: Record<string, unknown>,
+    qty: number,
+    now: Date
+): Promise<void> {
+    const incRes = await UserInventory.findOneAndUpdate(
+        { user: userId, items: { $elemMatch: itemElemMatch } },
+        {
+            $inc: { 'items.$.quantity': qty },
+            $set: { 'items.$.lastUpdated': now },
+        },
+        { new: true }
+    );
+    if (incRes) return;
+
+    let needRetryInc = false;
+    try {
+        const pushRes = await UserInventory.findOneAndUpdate(
+            { user: userId, items: { $not: { $elemMatch: itemElemMatch } } },
+            {
+                $push: { items: newItem },
+                $setOnInsert: { user: userId },
+            },
+            { upsert: true, new: true }
+        );
+        if (!pushRes) {
+            needRetryInc = true;
+        }
+    } catch (error: unknown) {
+        const code =
+            typeof error === 'object' && error !== null && 'code' in error
+                ? (error as { code?: number }).code
+                : undefined;
+        if (code !== 11000) throw error;
+        needRetryInc = true;
+    }
+
+    if (needRetryInc) {
+        await UserInventory.findOneAndUpdate(
+            { user: userId, items: { $elemMatch: itemElemMatch } },
+            {
+                $inc: { 'items.$.quantity': qty },
+                $set: { 'items.$.lastUpdated': now },
+            },
+            { new: true }
+        );
+    }
+}
+
 /**
  * Atomically grants a mystery box or special item (full or fragment) from a gacha spin
- * directly into the user's UserInventory, creating the inventory document if absent.
+ * directly into the user's UserInventory, creating the inventory document if absent
+ * and handling concurrent upsert races via guarded $not/$elemMatch + E11000 retry.
  *
  * @param userId - Recipient user ID
  * @param item - Winning GachaItem document
@@ -298,40 +361,13 @@ export async function grantGachaWarehouseReward(
             return { grantedLabel: item.name, addedToInventory: false };
         }
 
-        const incRes = await UserInventory.findOneAndUpdate(
-            {
-                user: userId,
-                items: {
-                    $elemMatch: {
-                        itemType: 'mystery_box',
-                        mysteryBox: boxId,
-                    },
-                },
-            },
-            {
-                $inc: { 'items.$.quantity': qty },
-                $set: { 'items.$.lastUpdated': now },
-            },
-            { new: true }
+        await upsertOrIncrementInventoryItem(
+            userId,
+            { itemType: 'mystery_box', mysteryBox: boxId },
+            { itemType: 'mystery_box', mysteryBox: boxId, quantity: qty, lastUpdated: now },
+            qty,
+            now
         );
-
-        if (!incRes) {
-            await UserInventory.findOneAndUpdate(
-                { user: userId },
-                {
-                    $push: {
-                        items: {
-                            itemType: 'mystery_box',
-                            mysteryBox: boxId,
-                            quantity: qty,
-                            lastUpdated: now,
-                        },
-                    },
-                    $setOnInsert: { user: userId },
-                },
-                { upsert: true, new: true }
-            );
-        }
 
         const populatedName = isPopulatedRef(item.mysteryBoxId) ? item.mysteryBoxId.name : undefined;
         return {
@@ -348,42 +384,19 @@ export async function grantGachaWarehouseReward(
 
         const rewardForm: 'full' | 'fragment' = item.rewardForm === 'fragment' ? 'fragment' : 'full';
 
-        const incRes = await UserInventory.findOneAndUpdate(
+        await upsertOrIncrementInventoryItem(
+            userId,
+            { itemType: 'special_item', specialItem: spId, rewardForm },
             {
-                user: userId,
-                items: {
-                    $elemMatch: {
-                        itemType: 'special_item',
-                        specialItem: spId,
-                        rewardForm,
-                    },
-                },
+                itemType: 'special_item',
+                specialItem: spId,
+                rewardForm,
+                quantity: qty,
+                lastUpdated: now,
             },
-            {
-                $inc: { 'items.$.quantity': qty },
-                $set: { 'items.$.lastUpdated': now },
-            },
-            { new: true }
+            qty,
+            now
         );
-
-        if (!incRes) {
-            await UserInventory.findOneAndUpdate(
-                { user: userId },
-                {
-                    $push: {
-                        items: {
-                            itemType: 'special_item',
-                            specialItem: spId,
-                            rewardForm,
-                            quantity: qty,
-                            lastUpdated: now,
-                        },
-                    },
-                    $setOnInsert: { user: userId },
-                },
-                { upsert: true, new: true }
-            );
-        }
 
         const populatedName = isPopulatedRef(item.specialItemId) ? item.specialItemId.name : undefined;
         const baseName = populatedName || item.name;
