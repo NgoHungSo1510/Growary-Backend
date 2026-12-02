@@ -24,6 +24,7 @@ import {
     toProgressDTO,
 } from './seasonPassService';
 import { awardPassXp } from './seasonPassProgressionService';
+import { recordCoinSpending } from './vipService';
 
 const FALLBACK_BOX_COINS: Record<PassBoxRarity, number> = {
     common: 50,
@@ -166,13 +167,7 @@ export async function unlockElitePass(userId: string): Promise<SeasonPassActionR
     if (!isVipFree) {
         const charged = await User.findOneAndUpdate(
             { _id: userId, coins: { $gte: eliteCost } },
-            {
-                $inc: {
-                    coins: -eliteCost,
-                    totalCoinsSpent: eliteCost,
-                    monthlySpending: eliteCost,
-                },
-            },
+            { $inc: { coins: -eliteCost } },
             { new: true }
         );
         if (!charged) {
@@ -183,6 +178,12 @@ export async function unlockElitePass(userId: string): Promise<SeasonPassActionR
             throw new AppError(400, `Không đủ ${eliteCost.toLocaleString('vi-VN')} Xu để mở khóa Sổ Tinh Anh`, 'INSUFFICIENT_COINS');
         }
         remainingCoins = charged.coins;
+        await recordCoinSpending({
+            userId,
+            grossSpent: eliteCost,
+            netCoinsPaid: eliteCost,
+            vipTierBeforeSpend: user.vipTier ?? 0,
+        });
     }
 
     await UserPassProgress.updateOne({ _id: locked._id }, { $set: { eliteUnlockedVia: via } });

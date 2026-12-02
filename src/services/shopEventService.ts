@@ -1,5 +1,6 @@
 import { ShopEvent, IShopEvent, Notification } from '../models';
 import { CreateShopEventDto } from '@shared';
+import { DEFAULT_VIP_TIERS } from '../utils/vipUtils';
 
 export const MERCHANT_MESSAGES = [
     {
@@ -35,33 +36,45 @@ export const MERCHANT_MESSAGES = [
  * @param userVipTier - Hạng VIP hiện tại của người dùng (0 - 11)
  * @param activeEvent - Sự kiện Flash Sale đang kích hoạt (nếu có)
  * @param targetRewardId - ID của sản phẩm để kiểm tra áp dụng giảm giá riêng
- * @returns Giá bán cuối cùng (tối thiểu 1 coin)
+ * @param vipDiscountPercent - Phần trăm chiết khấu VIP đã cấu hình (tùy chọn, mặc định tra theo tier)
+ * @returns Giá bán cuối cùng (tối thiểu 1 coin nếu giá gốc > 0)
  */
 export function calculateDiscountedPrice(
     pointCost: number,
     userVipTier: number,
     activeEvent: IShopEvent | null,
-    targetRewardId?: string
+    targetRewardId?: string,
+    vipDiscountPercent?: number
 ): number {
-    if (!activeEvent || activeEvent.type !== 'flash_sale' || !activeEvent.isActive) {
+    if (pointCost <= 0) {
         return pointCost;
     }
 
-    // Kiểm tra targetRewards nếu có chỉ định cụ thể
-    if (activeEvent.targetRewards && activeEvent.targetRewards.length > 0 && targetRewardId) {
-        const isTargeted = activeEvent.targetRewards.some(
-            (id) => id.toString() === targetRewardId.toString()
-        );
-        if (!isTargeted) {
-            return pointCost;
+    let price = pointCost;
+
+    if (activeEvent && activeEvent.type === 'flash_sale' && activeEvent.isActive) {
+        let isTargeted = true;
+        if (activeEvent.targetRewards && activeEvent.targetRewards.length > 0 && targetRewardId) {
+            isTargeted = activeEvent.targetRewards.some(
+                (id) => id.toString() === targetRewardId.toString()
+            );
+        }
+        if (isTargeted) {
+            const flashDiscount = Math.min(100, Math.max(0, activeEvent.discountPercent));
+            price = Math.max(1, Math.ceil(price * (1 - flashDiscount / 100)));
         }
     }
 
-    // Áp dụng % giảm giá Flash Sale
-    const discount = Math.min(100, Math.max(0, activeEvent.discountPercent));
-    const salePrice = Math.ceil(pointCost * (1 - discount / 100));
+    const defaultTierDiscount =
+        DEFAULT_VIP_TIERS.find((t) => t.tier === userVipTier)?.discountPercent ?? 0;
+    const resolvedVipDiscount = vipDiscountPercent ?? defaultTierDiscount;
+    const clampedVipDiscount = Math.min(100, Math.max(0, resolvedVipDiscount));
 
-    return Math.max(1, salePrice);
+    if (clampedVipDiscount > 0) {
+        price = Math.max(1, Math.ceil(price * (1 - clampedVipDiscount / 100)));
+    }
+
+    return price;
 }
 
 /**
@@ -72,6 +85,25 @@ export async function getActiveFlashSale(): Promise<IShopEvent | null> {
     const now = new Date();
     return ShopEvent.findOne({
         type: 'flash_sale',
+        isActive: true,
+        startDate: { $lte: now },
+        endDate: { $gt: now },
+    });
+}
+
+/**
+ * Lấy sự kiện Nhân đôi Hoàn tiền (double_cashback) đang diễn ra tại thời điểm chỉ định.
+ * @param now - Thời điểm kiểm tra (mặc định là thời gian hiện tại)
+ * @returns Bản ghi ShopEvent loại double_cashback đang active hoặc null nếu không có
+ */
+export async function getActiveDoubleCashbackEvent(
+    now: Date = new Date()
+): Promise<IShopEvent | null> {
+    if (!ShopEvent || typeof ShopEvent.findOne !== 'function') {
+        return null;
+    }
+    return ShopEvent.findOne({
+        type: 'double_cashback',
         isActive: true,
         startDate: { $lte: now },
         endDate: { $gt: now },

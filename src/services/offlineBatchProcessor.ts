@@ -18,6 +18,7 @@ import { claimQuestReward } from './seasonPassProgressionService';
 import { settleOfflineQuizAttempt } from './quizOfflineService';
 import { openMysteryBox } from './warehouseService';
 import { recordSpinScore } from './gachaRevampService';
+import { recordCoinSpending } from './vipService';
 import { GachaItemRarity } from '../shared/gacha';
 
 export interface ProcessActionResult {
@@ -202,15 +203,26 @@ export async function processSingleOfflineAction(
         case 'GACHA_OFFLINE_SPIN': {
             const user = await User.findById(userId);
             if (user) {
+                let coinsSpent = 0;
+                const vipTierBeforeSpend = user.vipTier ?? 0;
                 if (user.gachaTickets >= 1) {
                     user.gachaTickets -= 1;
                 } else if (user.coins >= 100) {
                     user.coins -= 100;
+                    coinsSpent = 100;
                 }
                 const rarity = (action.payload.rarity as GachaItemRarity) || 'common';
                 const isTierUp = Boolean(action.payload.isTierUp);
                 await recordSpinScore(userId, rarity, isTierUp);
                 await user.save();
+                if (coinsSpent > 0) {
+                    await recordCoinSpending({
+                        userId,
+                        grossSpent: coinsSpent,
+                        netCoinsPaid: coinsSpent,
+                        vipTierBeforeSpend,
+                    });
+                }
             }
             return {};
         }
