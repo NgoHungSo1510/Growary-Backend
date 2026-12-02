@@ -60,6 +60,7 @@ export async function getUserMysteryBoxes(userId: string): Promise<InventoryMyst
             boxes.push({
                 boxId: boxDoc._id ? boxDoc._id.toString() : item.mysteryBox.toString(),
                 name: boxDoc.name || 'Rương Thần Bí',
+                description: boxDoc.description,
                 rarity: normalizeRarity(boxDoc.rarity),
                 quantity: item.quantity,
                 iconUrl: boxDoc.imageUrl,
