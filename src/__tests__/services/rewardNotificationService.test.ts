@@ -54,9 +54,18 @@ jest.mock('../../models', () => ({
             return created;
         }),
         find: jest.fn((query: Record<string, unknown>) => {
+            const matchesType = (nType: string, qType: unknown): boolean => {
+                if (!qType) return true;
+                if (typeof qType === 'string') return nType === qType;
+                if (typeof qType === 'object' && qType !== null && '$in' in qType) {
+                    const list = (qType as { $in: string[] }).$in;
+                    return Array.isArray(list) && list.includes(nType);
+                }
+                return false;
+            };
             const filtered = inMemoryNotifications.filter((n) => {
                 if (query.userId && String(n.userId) !== String(query.userId)) return false;
-                if (query.type && n.type !== query.type) return false;
+                if (!matchesType(n.type, query.type)) return false;
                 if (query.title && n.title !== query.title) return false;
                 return true;
             });
@@ -76,9 +85,18 @@ jest.mock('../../models', () => ({
             };
         }),
         countDocuments: jest.fn(async (query: Record<string, unknown>) => {
+            const matchesType = (nType: string, qType: unknown): boolean => {
+                if (!qType) return true;
+                if (typeof qType === 'string') return nType === qType;
+                if (typeof qType === 'object' && qType !== null && '$in' in qType) {
+                    const list = (qType as { $in: string[] }).$in;
+                    return Array.isArray(list) && list.includes(nType);
+                }
+                return false;
+            };
             return inMemoryNotifications.filter((n) => {
                 if (query.userId && String(n.userId) !== String(query.userId)) return false;
-                if (query.type && n.type !== query.type) return false;
+                if (!matchesType(n.type, query.type)) return false;
                 return true;
             }).length;
         }),
@@ -218,6 +236,54 @@ describe('Reward Notification Service & Mailbox API', () => {
             .set('Authorization', `Bearer ${userToken}`);
 
         expect(invalidRes.status).toBe(400);
+    });
+
+    it('should filter GET /api/notifications?type=system,approval,event,penalty and exclude reward notifications', async () => {
+        await notifyRewardReceived({
+            userId: validUserId,
+            title: '🎁 Thưởng Quiz',
+            message: 'Nhận +150 Xu',
+        });
+        await Notification.create({
+            userId: validUserId,
+            title: '📢 Bảo trì',
+            message: 'Thông báo hệ thống',
+            type: 'system',
+        });
+        await Notification.create({
+            userId: validUserId,
+            title: '✅ Duyệt nhiệm vụ',
+            message: 'Nhiệm vụ đã duyệt',
+            type: 'approval',
+        });
+        await Notification.create({
+            userId: validUserId,
+            title: '🔥 Sự kiện cuối tuần',
+            message: 'Double Cashback',
+            type: 'event',
+        });
+        await Notification.create({
+            userId: validUserId,
+            title: '⚠️ Trễ hạn',
+            message: 'Bị trừ điểm',
+            type: 'penalty',
+        });
+
+        const sysRes = await request(app)
+            .get('/api/notifications?type=system,approval,event,penalty')
+            .set('Authorization', `Bearer ${userToken}`);
+
+        expect(sysRes.status).toBe(200);
+        expect(sysRes.body.notifications).toHaveLength(4);
+        const returnedTypes = sysRes.body.notifications.map((n: { type: string }) => n.type);
+        expect(returnedTypes).not.toContain('reward');
+        expect(returnedTypes).toEqual(expect.arrayContaining(['system', 'approval', 'event', 'penalty']));
+
+        const mixedInvalidRes = await request(app)
+            .get('/api/notifications?type=system,unknown')
+            .set('Authorization', `Bearer ${userToken}`);
+
+        expect(mixedInvalidRes.status).toBe(400);
     });
 
     it("should preserve VIP rank-up history lookup title while using type 'reward'", async () => {

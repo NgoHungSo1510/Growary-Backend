@@ -13,10 +13,22 @@ export const getNotifications = async (req: AuthRequest, res: Response): Promise
         const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit ?? '20'), 10) || 20));
         const skip = (page - 1) * limit;
 
-        const filter: { userId?: string; type?: NotificationType } = { userId: req.userId };
+        const filter: { userId?: string; type?: NotificationType | { $in: NotificationType[] } } = { userId: req.userId };
         const rawType = typeof req.query.type === 'string' ? req.query.type : undefined;
-        if (rawType && (ALLOWED_NOTIFICATION_TYPES as readonly string[]).includes(rawType)) {
-            filter.type = rawType as NotificationType;
+        if (rawType) {
+            const types = Array.from(
+                new Set(
+                    rawType
+                        .split(',')
+                        .map((t) => t.trim())
+                        .filter((t): t is NotificationType => (ALLOWED_NOTIFICATION_TYPES as readonly string[]).includes(t))
+                )
+            );
+            if (types.length === 1) {
+                filter.type = types[0];
+            } else if (types.length > 1) {
+                filter.type = { $in: types };
+            }
         }
 
         const [notifications, total] = await Promise.all([

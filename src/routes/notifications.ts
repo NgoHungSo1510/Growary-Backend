@@ -6,10 +6,21 @@ import * as notificationController from '../controllers/notificationController';
 
 const router = Router();
 
+const ALLOWED_NOTIFICATION_TYPES = new Set(['system', 'reward', 'penalty', 'event', 'approval']);
+
 const getNotificationsQuerySchema = z.object({
     page: z.coerce.number().int().min(1).optional(),
     limit: z.coerce.number().int().min(1).max(50).optional(),
-    type: z.enum(['system', 'reward', 'penalty', 'event', 'approval']).optional(),
+    type: z
+        .string()
+        .refine(
+            (val) => {
+                const tokens = val.split(',').map((t) => t.trim()).filter(Boolean);
+                return tokens.length > 0 && tokens.every((t) => ALLOWED_NOTIFICATION_TYPES.has(t));
+            },
+            { message: 'Invalid notification type filter' }
+        )
+        .optional(),
 });
 
 router.get('/', authMiddleware, validateQuery(getNotificationsQuerySchema), notificationController.getNotifications);
