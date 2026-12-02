@@ -11,6 +11,7 @@ import { recordCoinSpending } from '../../services/vipService';
 import { User, DailyPlan, BossEvent, SystemConfig, Notification } from '../../models';
 import { BOSS_HEAL_AMOUNT, getStartOfDay } from '../../constants';
 import type { StreakShieldConfigDTO } from '@shared';
+import type { IUser } from '../../models/User';
 
 jest.mock('../../models', () => ({
     User: {
@@ -258,7 +259,7 @@ describe('Streak Shield & 3-Day Coin Rescue System (TDD)', () => {
 
         it('should reset monthly shield usage back to 0 when VN calendar month rolls over', async () => {
             const rolloverRef = new Date('2026-11-02T00:00:00.000Z'); // VN: 2026-11-02 07:00 -> month '2026-11'
-            const mockUser: any = {
+            const mockUser = {
                 _id: 'user-rollover-1',
                 currentStreak: 9,
                 streakGracePeriod: false,
@@ -266,7 +267,7 @@ describe('Streak Shield & 3-Day Coin Rescue System (TDD)', () => {
                 lastStreakRestoreMonth: '2026-10',
             };
 
-            const info = buildUserStreakShieldInfo(mockUser, DEFAULT_CFG, rolloverRef);
+            const info = buildUserStreakShieldInfo(mockUser as unknown as IUser, DEFAULT_CFG, rolloverRef);
             expect(info.used).toBe(0);
             expect(info.remaining).toBe(3);
 
@@ -292,6 +293,53 @@ describe('Streak Shield & 3-Day Coin Rescue System (TDD)', () => {
                     }),
                 ])
             );
+        });
+
+        it('should backfill streakRescueDeadline or reset expired legacy streakGracePeriod users when streakRescueDeadline is null', async () => {
+            const refDateWithin = new Date('2026-11-11T00:00:00.000Z');
+            const missedDate = new Date('2026-11-09T17:00:00.000Z');
+            const expectedBackfillDeadline = new Date(missedDate.getTime() + 3 * 86400000);
+
+            const legacyWithin = {
+                _id: 'user-legacy-within',
+                currentStreak: 6,
+                streakGracePeriod: true,
+                missedStreakDate: missedDate,
+                streakRescueDeadline: null,
+            };
+
+            (User.find as jest.Mock).mockResolvedValue([legacyWithin]);
+            (DailyPlan.find as jest.Mock).mockResolvedValue([]);
+            (BossEvent.find as jest.Mock).mockResolvedValue([]);
+
+            const withinRes = await processDailyStreakCheck(refDateWithin);
+            expect(withinRes.usersInGrace).toContain('user-legacy-within');
+            expect(withinRes.usersReset).not.toContain('user-legacy-within');
+            expect(User.bulkWrite).toHaveBeenCalledWith(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        updateOne: expect.objectContaining({
+                            filter: { _id: 'user-legacy-within' },
+                            update: expect.objectContaining({
+                                $set: expect.objectContaining({
+                                    streakRescueDeadline: expectedBackfillDeadline,
+                                }),
+                            }),
+                        }),
+                    }),
+                ])
+            );
+
+            jest.clearAllMocks();
+            (SystemConfig.findOne as jest.Mock).mockResolvedValue(null);
+            (Notification.insertMany as jest.Mock).mockResolvedValue([]);
+            (User.bulkWrite as jest.Mock).mockResolvedValue({ modifiedCount: 1 });
+            (User.find as jest.Mock).mockResolvedValue([legacyWithin]);
+            (DailyPlan.find as jest.Mock).mockResolvedValue([]);
+            (BossEvent.find as jest.Mock).mockResolvedValue([]);
+
+            const expiredRes = await processDailyStreakCheck(new Date('2026-11-13T00:00:00.000Z'));
+            expect(expiredRes.usersReset).toContain('user-legacy-within');
         });
     });
 

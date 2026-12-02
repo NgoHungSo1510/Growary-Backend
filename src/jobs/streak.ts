@@ -61,8 +61,14 @@ export async function processDailyStreakCheck(referenceDate?: Date): Promise<{
 
         // 3. Nếu user đang trong cửa sổ chờ cứu (đã hết khiên trước đó)
         if (user.streakGracePeriod) {
-            const deadline = user.streakRescueDeadline ? new Date(user.streakRescueDeadline) : null;
-            if (deadline && now.getTime() > deadline.getTime()) {
+            const fallbackBaseMs = user.missedStreakDate
+                ? new Date(user.missedStreakDate).getTime()
+                : yesterday.getTime();
+            const deadline = user.streakRescueDeadline
+                ? new Date(user.streakRescueDeadline)
+                : new Date(fallbackBaseMs + config.rescueWindowDays * 86400000);
+
+            if (now.getTime() > deadline.getTime()) {
                 usersReset.push(uId);
                 bulkOps.push({
                     updateOne: {
@@ -87,10 +93,16 @@ export async function processDailyStreakCheck(referenceDate?: Date): Promise<{
             } else {
                 // Vẫn trong hạn 3 ngày: giữ nguyên chờ user bấm Giữ bằng Coin hoặc Bỏ chuỗi
                 usersInGrace.push(uId);
+                const updateFields: { lastStreakCheckDate: Date; streakRescueDeadline?: Date } = {
+                    lastStreakCheckDate: today,
+                };
+                if (!user.streakRescueDeadline) {
+                    updateFields.streakRescueDeadline = deadline;
+                }
                 bulkOps.push({
                     updateOne: {
                         filter: { _id: user._id },
-                        update: { $set: { lastStreakCheckDate: today } },
+                        update: { $set: updateFields },
                     },
                 });
             }

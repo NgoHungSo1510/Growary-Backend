@@ -1,6 +1,7 @@
 import { getVnMonthString, processDailyStreakCheck } from '../../jobs/streak';
 import { applyDailyTaskStreakProgress } from '../../services/planService';
 import { User, DailyPlan, BossEvent } from '../../models';
+import type { IUser } from '../../models/User';
 import { BOSS_HEAL_AMOUNT, getStartOfDay } from '../../constants';
 
 jest.mock('../../models', () => ({
@@ -31,7 +32,7 @@ describe('Streak Shield & Rescue Window System (Updated Rule)', () => {
 
     describe('applyDailyTaskStreakProgress (Rescue Window Guard & Normal Progress)', () => {
         it('should NOT consume a free restore or auto-clear streakGracePeriod when user is in coin rescue window', () => {
-            const mockUser: any = {
+            const mockUser = {
                 currentStreak: 5,
                 longestStreak: 5,
                 streakGracePeriod: true,
@@ -39,7 +40,7 @@ describe('Streak Shield & Rescue Window System (Updated Rule)', () => {
                 streakRescueDeadline: new Date('2026-11-10'),
                 streakRestoresThisMonth: 3,
                 lastStreakRestoreMonth: '2026-11',
-            };
+            } as unknown as IUser;
 
             const now = new Date('2026-11-08T10:00:00.000Z');
             const result = applyDailyTaskStreakProgress(mockUser, 3, false, now);
@@ -52,11 +53,11 @@ describe('Streak Shield & Rescue Window System (Updated Rule)', () => {
         });
 
         it('should normally increment streak for user not in grace period', () => {
-            const mockUser: any = {
+            const mockUser = {
                 currentStreak: 2,
                 longestStreak: 5,
                 streakGracePeriod: false,
-            };
+            } as unknown as IUser;
 
             const result = applyDailyTaskStreakProgress(mockUser, 3, false);
             expect(result.streakUpdated).toBe(true);
