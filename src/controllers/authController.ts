@@ -1,8 +1,22 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import { User } from '../models';
+import { User, IUser } from '../models';
 import { AuthRequest } from '../middleware/auth';
 import { issueSessionToken } from '../services/sessionService';
+import { getStreakShieldConfig, buildUserStreakShieldInfo } from '../services/streakShieldService';
+
+async function attachStreakShieldInfo<T extends Record<string, unknown>>(userObj: IUser | T) {
+    const plain =
+        typeof (userObj as IUser).toObject === 'function'
+            ? (userObj as IUser).toObject()
+            : { ...userObj };
+    const config = await getStreakShieldConfig();
+    (plain as Record<string, unknown>).streakShieldInfo = buildUserStreakShieldInfo(
+        plain as unknown as IUser,
+        config
+    );
+    return plain;
+}
 
 export const register = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -92,6 +106,8 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         }
 
         const { token, expiresAt } = issueSessionToken(user);
+        const config = await getStreakShieldConfig();
+        const streakShieldInfo = buildUserStreakShieldInfo(user, config);
 
         res.json({
             message: 'Login successful',
@@ -102,10 +118,18 @@ export const login = async (req: Request, res: Response): Promise<void> => {
                 username: user.username,
                 email: user.email,
                 role: user.role,
+                coins: user.coins ?? 0,
                 currentPoints: user.currentPoints,
                 totalPointsEarned: user.totalPointsEarned,
                 currentStreak: user.currentStreak,
                 longestStreak: user.longestStreak,
+                streakRestoresThisMonth: user.streakRestoresThisMonth ?? 0,
+                lastStreakRestoreMonth: user.lastStreakRestoreMonth ?? null,
+                streakGracePeriod: Boolean(user.streakGracePeriod),
+                missedStreakDate: user.missedStreakDate ?? null,
+                streakRescueDeadline: user.streakRescueDeadline ?? null,
+                streakShieldLastUsedDate: user.streakShieldLastUsedDate ?? null,
+                streakShieldInfo,
                 settings: user.settings,
             },
         });
@@ -117,7 +141,12 @@ export const login = async (req: Request, res: Response): Promise<void> => {
 
 export const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        res.json({ user: req.user });
+        if (!req.user) {
+            res.status(401).json({ error: 'User not found', code: 'TOKEN_INVALID' });
+            return;
+        }
+        const user = await attachStreakShieldInfo(req.user);
+        res.json({ user });
     } catch (error) {
         res.status(500).json({ error: 'Failed to get profile' });
     }
@@ -130,10 +159,11 @@ export const sessionHeartbeat = async (req: AuthRequest, res: Response): Promise
             return;
         }
         const { token, expiresAt } = issueSessionToken(req.user);
+        const user = await attachStreakShieldInfo(req.user);
         res.json({
             token,
             expiresAt,
-            user: req.user,
+            user,
         });
     } catch {
         res.status(500).json({ error: 'Failed to refresh session' });

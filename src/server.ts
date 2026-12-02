@@ -28,6 +28,7 @@ import quizRoutes from './routes/quiz';
 import shopEventRoutes from './routes/shopEvents';
 import warehouseRoutes from './routes/warehouse';
 import seasonPassRoutes from './routes/seasonPass';
+import streakRoutes from './routes/streak';
 import { startStreakCronJob, startBossSchedulerJob, startCollectionPenaltyJob } from './jobs/streak';
 import { startCashbackJob } from './jobs/cashbackJob';
 import { startShopEventCronJob } from './jobs/shopEventJob';
@@ -100,6 +101,7 @@ app.use('/api/quiz', quizRoutes);
 app.use('/api/shop-events', shopEventRoutes);
 app.use('/api/warehouse', warehouseRoutes);
 app.use('/api/season-pass', seasonPassRoutes);
+app.use('/api/streak', streakRoutes);
 
 // ── 404 Handler ───────────────────────────────────────────
 app.use((_req, res) => {
