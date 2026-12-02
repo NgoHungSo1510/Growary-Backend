@@ -1,9 +1,10 @@
-import { Router, Response } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import { User } from '../../models';
 import { AuthRequest } from '../../middleware/auth';
 import { escapeRegex } from '../../constants';
 import { processLevelUp } from '../../services/levelService';
+import { getAdminUserProfileDetail } from '../../services/adminUserProfileService';
 import { validate } from '../../middleware/validate';
 import { adjustPointsSchema, updateUserSchema, ALLOWED_USER_SORTS } from '../../validators/userValidator';
 
@@ -50,6 +51,15 @@ router.get('/users/:id', async (req: AuthRequest, res: Response): Promise<void> 
         res.json({ user });
     } catch (error) {
         res.status(500).json({ error: 'Failed to fetch user' });
+    }
+});
+
+router.get('/users/:id/profile', async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const profile = await getAdminUserProfileDetail(req.params.id);
+        res.json(profile);
+    } catch (error) {
+        next(error);
     }
 });
 

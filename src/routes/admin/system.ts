@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { User, SystemConfig, SpecialItem, MysteryBox, UserInventory } from '../../models';
 import { AuthRequest } from '../../middleware/auth';
 import { getVipTiersConfig } from '../../utils/vipUtils';
+import { getAdminUserWarehouseInventory } from '../../services/adminInventoryService';
 
 const router = Router();
 
@@ -19,13 +20,11 @@ router.get('/vip-config', async (_req: AuthRequest, res: Response): Promise<void
 router.put('/vip-config', async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const { tiers } = req.body;
-        let config = await SystemConfig.findOne({ key: 'vip_tiers' });
-        if (!config) {
-            config = new SystemConfig({ key: 'vip_tiers', value: JSON.stringify(tiers) });
-        } else {
-            config.value = JSON.stringify(tiers);
-        }
-        await config.save();
+        await SystemConfig.findOneAndUpdate(
+            { key: 'vip_tiers' },
+            { value: JSON.stringify(tiers) },
+            { upsert: true, new: true }
+        );
         res.json({ message: 'VIP config updated successfully' });
     } catch (error) {
         res.status(500).json({ error: 'Failed to update VIP config' });
@@ -104,40 +103,36 @@ router.get('/mystery-boxes', async (_req: AuthRequest, res: Response): Promise<v
     }
 });
 
+function isRewardProbabilityTotalValid(rewards: unknown): boolean {
+    if (!Array.isArray(rewards)) return true;
+    const total = rewards.reduce((sum: number, item: { probability?: number }) => sum + (item?.probability || 0), 0);
+    return Math.abs(total - 100) <= 0.01;
+}
+
 router.post('/mystery-boxes', async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const { rewards } = req.body;
-        if (rewards && Array.isArray(rewards)) {
-            const totalProb = rewards.reduce((sum: number, r: any) => sum + (r.probability || 0), 0);
-            if (Math.abs(totalProb - 100) > 0.01) {
-                res.status(400).json({ error: 'Total probability must equal 100' });
-                return;
-            }
+        if (!isRewardProbabilityTotalValid(req.body.rewards)) {
+            res.status(400).json({ error: 'Total probability must equal 100' });
+            return;
         }
-
         const box = await MysteryBox.create({ ...req.body, createdBy: req.userId });
         const populatedBox = await MysteryBox.findById(box._id).populate('rewards.specialItem');
         res.status(201).json({ box: populatedBox });
-    } catch (error) {
+    } catch {
         res.status(500).json({ error: 'Failed to create mystery box' });
     }
 });
 
 router.put('/mystery-boxes/:id', async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const { rewards } = req.body;
-        if (rewards && Array.isArray(rewards)) {
-            const totalProb = rewards.reduce((sum: number, r: any) => sum + (r.probability || 0), 0);
-            if (Math.abs(totalProb - 100) > 0.01) {
-                res.status(400).json({ error: 'Total probability must equal 100' });
-                return;
-            }
+        if (!isRewardProbabilityTotalValid(req.body.rewards)) {
+            res.status(400).json({ error: 'Total probability must equal 100' });
+            return;
         }
-
         const box = await MysteryBox.findByIdAndUpdate(req.params.id, req.body, { new: true }).populate('rewards.specialItem');
         if (!box) { res.status(404).json({ error: 'Box not found' }); return; }
         res.json({ box });
-    } catch (error) {
+    } catch {
         res.status(500).json({ error: 'Failed to update mystery box' });
     }
 });
@@ -155,9 +150,9 @@ router.delete('/mystery-boxes/:id', async (req: AuthRequest, res: Response): Pro
 
 router.get('/user-inventory/:userId', async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const inventory = await UserInventory.findOne({ user: req.params.userId }).populate('items.specialItem items.mysteryBox');
-        res.json({ inventory: inventory ? inventory.items : [] });
-    } catch (error) {
+        const result = await getAdminUserWarehouseInventory(req.params.userId);
+        res.json(result);
+    } catch {
         res.status(500).json({ error: 'Failed to fetch user inventory' });
     }
 });
