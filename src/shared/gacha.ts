@@ -1,18 +1,94 @@
 // Shared Gacha Types - Growary
 
-export type GachaItemRarity = 'normal' | 'rare' | 'epic' | 'legend';
+export type GachaRarity = 'normal' | 'rare' | 'epic' | 'legend';
+export type GachaItemRarity = GachaRarity;
+
+export type GachaItemType =
+    | 'coins'
+    | 'xp'
+    | 'tickets'
+    | 'item'
+    | 'mystery_box'
+    | 'special_item';
+
+export interface GachaItemPopulatedReward {
+    _id: string;
+    title: string;
+    imageUrl?: string;
+}
+
+export interface GachaItemPopulatedMysteryBox {
+    _id: string;
+    name: string;
+    imageUrl?: string;
+    rarity?: string;
+    description?: string;
+}
+
+export interface GachaItemPopulatedSpecialItem {
+    _id: string;
+    name: string;
+    type: string;
+    imageUrl?: string;
+    rarity?: string;
+    value?: number;
+}
+
+export interface GachaItemDTO {
+    _id: string;
+    name: string;
+    description?: string;
+    type: GachaItemType;
+    value?: number;
+    quantity?: number;
+    rewardId?: string | GachaItemPopulatedReward;
+    mysteryBoxId?: string | GachaItemPopulatedMysteryBox;
+    specialItemId?: string | GachaItemPopulatedSpecialItem;
+    rewardForm?: 'full' | 'fragment';
+    rarity: GachaRarity;
+    probability: number;
+    tier: number;
+    imageUrl?: string;
+    iconUrl?: string;
+    rewardAmount?: number;
+    isActive: boolean;
+}
 
 export interface GachaItem {
     _id: string;
     name: string;
-    type: 'ticket' | 'item' | 'coins' | 'voucher' | 'exp';
+    description?: string;
+    type: GachaItemType | 'ticket' | 'voucher' | 'exp';
     rarity: GachaItemRarity;
     probability: number;
-    rewardId?: string;
-    mysteryBoxId?: string;
+    tier?: number;
+    value?: number;
+    quantity?: number;
+    rewardId?: string | GachaItemPopulatedReward;
+    mysteryBoxId?: string | GachaItemPopulatedMysteryBox;
+    specialItemId?: string | GachaItemPopulatedSpecialItem;
+    rewardForm?: 'full' | 'fragment';
     rewardAmount?: number;
+    imageUrl?: string;
     iconUrl?: string;
     isActive: boolean;
+}
+
+export interface GachaTierDecayCandidateDTO {
+    userId: string;
+    username: string;
+    email: string;
+    currentTier: number;
+    nextTier: number;
+    daysInTier: number;
+    enteredAt: string | null;
+}
+
+export interface GachaTierDecayRunResultDTO {
+    checkedUsers: number;
+    decayedCount: number;
+    backfilledCount: number;
+    decayedUsers: GachaTierDecayCandidateDTO[];
 }
 
 export interface GachaReelItem {

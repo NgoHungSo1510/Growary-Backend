@@ -54,6 +54,7 @@ export interface InventoryItem {
     itemType: 'special_item' | 'mystery_box' | string;
     quantity: number;
     displayName: string;
+    description?: string;
     color: string;
     canExchange: boolean;
     lastUpdated: string | Date;
@@ -66,6 +67,7 @@ export interface InventoryItem {
         _id?: string;
         type?: string;
         name?: string;
+        description?: string;
         imageUrl?: string;
         requiredFragments?: number;
         [key: string]: unknown;
@@ -85,9 +87,15 @@ export interface SpecialItemConfig {
 export interface InventoryMysteryBox {
     boxId: string;
     name: string;
+    description?: string;
     rarity: 'normal' | 'rare' | 'epic' | 'legend';
     quantity: number;
     iconUrl?: string;
+}
+
+export interface AdminUserWarehouseInventoryDTO {
+    inventory: InventoryItem[];
+    unusedVouchers: Voucher[];
 }
 
 export interface OpenMysteryBoxResult {

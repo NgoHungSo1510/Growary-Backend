@@ -33,6 +33,8 @@ export interface IUser extends Document {
     lastStreakRestoreMonth?: string | null;
     streakGracePeriod?: boolean;
     missedStreakDate?: Date | null;
+    streakRescueDeadline?: Date | null;
+    streakShieldLastUsedDate?: Date | null;
     pendingPenalties: {
         questId?: mongoose.Types.ObjectId;
         questTitle?: string;
@@ -180,6 +182,14 @@ const UserSchema = new Schema<IUser>(
             default: false,
         },
         missedStreakDate: {
+            type: Date,
+            default: null,
+        },
+        streakRescueDeadline: {
+            type: Date,
+            default: null,
+        },
+        streakShieldLastUsedDate: {
             type: Date,
             default: null,
         },
