@@ -1,6 +1,8 @@
 import { Router, Response } from 'express';
 import { User, SystemConfig, SpecialItem, MysteryBox, UserInventory } from '../../models';
 import { AuthRequest } from '../../middleware/auth';
+import { validate } from '../../middleware/validate';
+import { updateVipConfigSchema } from '../../validators/rewardValidator';
 import { getVipTiersConfig } from '../../utils/vipUtils';
 import { getAdminUserWarehouseInventory } from '../../services/adminInventoryService';
 import { notifyRewardReceived } from '../../services/rewardNotificationService';
@@ -18,7 +20,7 @@ router.get('/vip-config', async (_req: AuthRequest, res: Response): Promise<void
     }
 });
 
-router.put('/vip-config', async (req: AuthRequest, res: Response): Promise<void> => {
+router.put('/vip-config', validate(updateVipConfigSchema), async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const { tiers } = req.body;
         await SystemConfig.findOneAndUpdate(

@@ -46,8 +46,11 @@ export async function getVipTiersConfig(): Promise<VipTierConfig[]> {
   const config = models.SystemConfig ? await models.SystemConfig.findOne({ key: 'vip_tiers' }) : null;
   if (config) {
     try {
-      const parsed = JSON.parse(config.value) as Partial<VipTierConfig>[];
-      return parsed.map((p, index) => {
+      const parsed = JSON.parse(config.value) as unknown;
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        return DEFAULT_VIP_TIERS;
+      }
+      return (parsed as Partial<VipTierConfig>[]).map((p, index) => {
         const defaultTier = DEFAULT_VIP_TIERS[index] || DEFAULT_VIP_TIERS[0];
         return {
           tier: p.tier ?? defaultTier.tier,

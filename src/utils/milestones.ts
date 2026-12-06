@@ -4,6 +4,13 @@ import mongoose from 'mongoose';
 import { GrantedRewards } from '../types';
 import { notifyRewardReceived } from '../services/rewardNotificationService';
 
+/**
+ * Checks a user's current streak against configured MilestoneRewards and grants any
+ * unclaimed milestone rewards (coins, gacha tickets, and reward vouchers).
+ *
+ * @param userId - Target user's ObjectId or string identifier
+ * @returns Summary of newly granted milestone rewards (coins, gachaTickets, items, levelUps)
+ */
 export async function checkAndGrantMilestones(userId: string | mongoose.Types.ObjectId): Promise<GrantedRewards> {
     const rewards: GrantedRewards = { coins: 0, gachaTickets: 0, items: [], levelUps: [] };
     const user = await User.findById(userId);

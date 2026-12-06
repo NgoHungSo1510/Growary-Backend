@@ -34,3 +34,19 @@ export const updateRewardSchema = z.object({
     isFeatured: z.boolean().optional(),
     shippingFee: z.number().min(0).optional(),
 });
+
+export const vipTierConfigSchema = z.object({
+    tier: z.number().int().min(0),
+    name: z.string({ message: 'Tier name is required' }).trim().min(1).max(100),
+    minSpending: z.number().min(0),
+    cashbackPercent: z.number().min(0).max(100),
+    discountPercent: z.number().min(0).max(100).optional().default(0),
+    color: z.string().trim().optional(),
+    icon: z.string().trim().optional(),
+});
+
+export const updateVipConfigSchema = z.object({
+    tiers: z
+        .array(vipTierConfigSchema, { message: 'tiers must be an array of VIP tier configs' })
+        .min(1, 'At least one VIP tier is required'),
+});

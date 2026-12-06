@@ -187,8 +187,7 @@ function buildShopVipSection(u: LeanUserDoc, vipTiers: VipTierConfig[], vouchers
     const totalCoinsSpent = u.totalCoinsSpent ?? 0;
     const curCfg = vipTiers[Math.max(0, Math.min(vipTiers.length - 1, vipTier))] || vipTiers[0];
     const nextCfg = vipTier + 1 < vipTiers.length ? vipTiers[vipTier + 1] : null;
-    const discountPercent = 'discountPercent' in curCfg && typeof (curCfg as { discountPercent?: unknown }).discountPercent === 'number'
-        ? (curCfg as { discountPercent: number }).discountPercent : 0;
+    const discountPercent = curCfg && typeof curCfg.discountPercent === 'number' ? curCfg.discountPercent : 0;
 
     const voucherCounts = { active: 0, pending_use: 0, used: 0, expired: 0, total: vouchers.length };
     for (const v of vouchers) {

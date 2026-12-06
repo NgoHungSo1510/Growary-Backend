@@ -1,5 +1,8 @@
 import cron from 'node-cron';
+import mongoose from 'mongoose';
 import { DailyPlan, User, BossCollection, BossRecord, BossEvent, Notification } from '../models';
+import type { IDailyPlan, IDailyTask } from '../models/DailyPlan';
+import type { IUser } from '../models/User';
 import { STREAK_MIN_TASKS, BOSS_HEAL_AMOUNT, getStartOfDay } from '../constants';
 import { getVnMonthString } from '../services/planService';
 import { getStreakShieldConfig } from '../services/streakShieldService';
@@ -38,12 +41,12 @@ export async function processDailyStreakCheck(referenceDate?: Date): Promise<{
     // 2. Lấy toàn bộ DailyPlan ngày hôm qua của các candidate user
     const candidateIds = candidateUsers.map(u => u._id);
     const plans = await DailyPlan.find({ user: { $in: candidateIds }, date: yesterday });
-    const planMap = new Map<string, any>(plans.map(p => [p.user.toString(), p]));
+    const planMap = new Map<string, IDailyPlan>(plans.map(p => [p.user.toString(), p]));
 
     const usersShielded: string[] = [];
     const usersInGrace: string[] = [];
     const usersReset: string[] = [];
-    const bulkOps: any[] = [];
+    const bulkOps: mongoose.AnyBulkWriteOperation<IUser>[] = [];
     const notificationsToInsert: Array<{
         userId: unknown;
         title: string;
@@ -111,7 +114,7 @@ export async function processDailyStreakCheck(referenceDate?: Date): Promise<{
 
         const plan = planMap.get(uId);
         const completedApproved = plan
-            ? plan.tasks.filter((t: any) => t.isCompleted && t.adminApprovalStatus === 'approved').length
+            ? plan.tasks.filter((t: IDailyTask) => t.isCompleted && t.adminApprovalStatus === 'approved').length
             : 0;
 
         if (completedApproved >= STREAK_MIN_TASKS) {

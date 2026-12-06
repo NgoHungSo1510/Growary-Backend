@@ -1,4 +1,6 @@
 import mongoose, { Types } from 'mongoose';
+import express from 'express';
+import request from 'supertest';
 import { createInMemoryShopStore, MemDoc } from '../helpers/inMemoryShopStore';
 
 const store = createInMemoryShopStore();
@@ -6,8 +8,41 @@ let mockSystemConfigValue: string | null = null;
 let mockSeasonPassDoc: Record<string, unknown> | null = null;
 let mockUserPassProgressDocs: MemDoc[] = [];
 
+const makeProfileQueryChain = <T>(value: T) => {
+    const chain = {
+        select: jest.fn().mockReturnThis(),
+        populate: jest.fn().mockReturnThis(),
+        sort: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue(value),
+        then: <TResult1 = T, TResult2 = never>(
+            onfulfilled?: ((val: T) => TResult1 | PromiseLike<TResult1>) | null,
+            onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
+        ) => Promise.resolve(value).then(onfulfilled, onrejected),
+    };
+    return chain;
+};
+
+const wrapStoreChain = <T extends Record<string, unknown>>(chain: T) => ({
+    ...chain,
+    limit: () => wrapStoreChain(chain),
+    lean: () => (chain as unknown as { exec: () => Promise<unknown> }).exec(),
+});
+
+const rawUserModel = store.modelsMock.User as Record<string, (...args: unknown[]) => unknown>;
+const rawVoucherModel = store.modelsMock.Voucher as Record<string, (...args: unknown[]) => unknown>;
+
 const modelsMock = {
     ...store.modelsMock,
+    User: {
+        ...rawUserModel,
+        findById: (id: unknown) => wrapStoreChain(rawUserModel.findById(id) as Record<string, unknown>),
+    },
+    Voucher: {
+        ...rawVoucherModel,
+        find: (query?: Record<string, unknown>) =>
+            wrapStoreChain(rawVoucherModel.find(query) as Record<string, unknown>),
+    },
     SystemConfig: {
         findOne: jest.fn(async ({ key }: { key: string }) => {
             if (key === 'vip_tiers' && mockSystemConfigValue !== null) {
@@ -15,12 +50,41 @@ const modelsMock = {
             }
             return null;
         }),
+        findOneAndUpdate: jest.fn(async ({ key }: { key: string }, update: { value: string }) => {
+            if (key === 'vip_tiers') {
+                mockSystemConfigValue = update.value;
+            }
+            return { key, value: update.value };
+        }),
+    },
+    GachaHistory: {
+        countDocuments: jest.fn(async () => 0),
+        find: jest.fn(() => makeProfileQueryChain([])),
+    },
+    GachaLeaderboard: {
+        findOne: jest.fn(() => makeProfileQueryChain(null)),
+    },
+    UserBossCollection: {
+        find: jest.fn(() => makeProfileQueryChain([])),
+    },
+    BossEvent: {
+        findOne: jest.fn(() => makeProfileQueryChain(null)),
+    },
+    BossRecord: {
+        findOne: jest.fn(() => makeProfileQueryChain(null)),
+    },
+    QuizAttempt: {
+        find: jest.fn(() => makeProfileQueryChain([])),
+    },
+    DailyPlan: {
+        findOne: jest.fn(() => makeProfileQueryChain(null)),
     },
     SeasonPass: {
         findOneAndUpdate: jest.fn(async () => mockSeasonPassDoc),
         findOne: jest.fn(async () => mockSeasonPassDoc),
     },
     UserPassProgress: {
+        findOne: jest.fn(() => makeProfileQueryChain(null)),
         findOneAndUpdate: jest.fn(
             async (
                 query: Record<string, unknown>,
@@ -93,6 +157,7 @@ const modelsMock = {
 
 jest.mock('../../models', () => modelsMock);
 jest.mock('../../services/gachaRevampService', () => ({
+    ...jest.requireActual('../../services/gachaRevampService'),
     recordSpinScore: jest.fn().mockResolvedValue({}),
 }));
 jest.mock('../../services/seasonPassProgressionService', () => ({
@@ -108,9 +173,9 @@ jest.mock('../../services/seasonPassProgressionService', () => ({
     claimQuestReward: jest.fn(),
 }));
 
-import { User, Reward, ShopEvent } from '../../models';
+import { User, Reward, ShopEvent, SystemConfig } from '../../models';
 import { IShopEvent } from '../../models/ShopEvent';
-import { getVipTiersConfig } from '../../utils/vipUtils';
+import { DEFAULT_VIP_TIERS, getVipTiersConfig } from '../../utils/vipUtils';
 import {
     calculateDiscountedPrice,
     getActiveDoubleCashbackEvent,
@@ -119,6 +184,18 @@ import { recordCoinSpending } from '../../services/vipService';
 import { purchaseRewardItem } from '../../services/rewardService';
 import { unlockElitePass } from '../../services/seasonPassClaimService';
 import { processSingleOfflineAction } from '../../services/offlineBatchProcessor';
+import { getAdminUserProfileDetail } from '../../services/adminUserProfileService';
+import adminSystemRoutes from '../../routes/admin/system';
+import { errorHandler } from '../../middleware/errorHandler';
+
+const adminSystemApp = express();
+adminSystemApp.use(express.json());
+adminSystemApp.use((req, _res, next) => {
+    (req as { userId?: string }).userId = 'admin123';
+    next();
+});
+adminSystemApp.use('/api/admin', adminSystemRoutes);
+adminSystemApp.use(errorHandler);
 
 describe('VIP Cashback, Discount & Spending Audit (Task 5)', () => {
     beforeEach(() => {
@@ -349,5 +426,48 @@ describe('VIP Cashback, Discount & Spending Audit (Task 5)', () => {
         );
         expect(purchaseRes.voucher.pointCostSnapshot).toBe(9000);
         expect(purchaseRes.remainingCoins).toBe(11000);
+    });
+
+    it('should fall back to DEFAULT_VIP_TIERS when SystemConfig vip_tiers stores an empty array', async () => {
+        mockSystemConfigValue = '[]';
+        const tiers = await getVipTiersConfig();
+        expect(tiers).toHaveLength(DEFAULT_VIP_TIERS.length);
+        expect(tiers[0].name).toBe(DEFAULT_VIP_TIERS[0].name);
+        expect(tiers[11].cashbackPercent).toBe(DEFAULT_VIP_TIERS[11].cashbackPercent);
+    });
+
+    it('should reject empty tiers payload on PUT /api/admin/vip-config with 400 and accept valid tiers', async () => {
+        const badRes = await request(adminSystemApp)
+            .put('/api/admin/vip-config')
+            .send({ tiers: [] });
+        expect(badRes.status).toBe(400);
+        expect(SystemConfig.findOneAndUpdate).not.toHaveBeenCalled();
+
+        const validRes = await request(adminSystemApp)
+            .put('/api/admin/vip-config')
+            .send({ tiers: DEFAULT_VIP_TIERS });
+        expect(validRes.status).toBe(200);
+        expect(SystemConfig.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not crash getAdminUserProfileDetail / buildShopVipSection when vip_tiers is empty', async () => {
+        mockSystemConfigValue = '[]';
+        const player = (await User.create({
+            username: 'empty_vip_cfg_user',
+            email: 'empty_vip@growary.test',
+            password: 'hash',
+            role: 'user',
+            coins: 1000,
+            vipTier: 2,
+            totalCoinsSpent: 80000,
+            monthlySpending: 0,
+            pendingCashback: 0,
+            claimedVipTiers: [1, 2],
+        })) as unknown as MemDoc;
+
+        const profile = await getAdminUserProfileDetail(player._id.toString());
+        expect(profile.shopVip.vipTier).toBe(2);
+        expect(profile.shopVip.vipTierName).toBe(DEFAULT_VIP_TIERS[2].name);
+        expect(profile.shopVip.discountPercent).toBe(0);
     });
 });
