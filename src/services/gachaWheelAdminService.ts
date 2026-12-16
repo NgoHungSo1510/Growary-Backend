@@ -161,7 +161,7 @@ async function assertReferencedTargetExists(payload: {
 /**
  * Lists all gacha wheel items (optionally filtered by tier) with populated references.
  *
- * @param tier - Optional wheel tier filter (1..10)
+ * @param tier - Optional wheel tier filter (1..12)
  * @returns Sorted list of formatted GachaItemDTOs
  */
 export async function listGachaItems(tier?: number): Promise<GachaItemDTO[]> {
@@ -206,6 +206,7 @@ export async function createGachaItem(
         probability: payload.probability,
         tier: payload.tier,
         imageUrl: payload.imageUrl,
+        isTierKey: payload.isTierKey ?? false,
         isActive: payload.isActive ?? true,
         createdBy: creatorId,
     });

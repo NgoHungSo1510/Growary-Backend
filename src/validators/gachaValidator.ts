@@ -42,8 +42,9 @@ const gachaItemBaseSchema = z.object({
         .number({ message: 'Tầng phải là số' })
         .int('Tầng phải là số nguyên')
         .min(1, 'Tầng tối thiểu là 1')
-        .max(10, 'Tầng tối đa là 10'),
+        .max(12, 'Tầng tối đa là 12'),
     imageUrl: z.string().trim().max(500, 'URL ảnh tối đa 500 ký tự').optional(),
+    isTierKey: z.boolean().optional(),
     isActive: z.boolean().optional(),
 });
 
@@ -117,5 +118,42 @@ export const updateGachaItemSchema = gachaItemBaseSchema.partial().superRefine((
     validateTypeSpecificFields(data, ctx);
 });
 
+export const gachaTierKeyRuleSchema = z
+    .object({
+        tier: z
+            .number({ message: 'Tầng phải là số' })
+            .int('Tầng phải là số nguyên')
+            .min(1, 'Tầng tối thiểu là 1')
+            .max(11, 'Luật chìa khóa áp dụng từ Tầng 1 đến Tầng 11'),
+        minSpinsRequired: z
+            .number({ message: 'Số lượt tối thiểu phải là số' })
+            .int('Số lượt tối thiểu phải là số nguyên')
+            .min(0, 'Số lượt tối thiểu không được âm')
+            .max(1000, 'Số lượt tối thiểu tối đa 1000'),
+        hardPitySpins: z
+            .number({ message: 'Hard pity phải là số' })
+            .int('Hard pity phải là số nguyên')
+            .min(0, 'Hard pity không được âm')
+            .max(2000, 'Hard pity tối đa 2000'),
+    })
+    .superRefine((rule, ctx) => {
+        if (rule.hardPitySpins > 0 && rule.hardPitySpins < rule.minSpinsRequired) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['hardPitySpins'],
+                message: 'Hard pity phải bằng 0 (tắt) hoặc lớn hơn hoặc bằng số lượt tối thiểu',
+            });
+        }
+    });
+
+export const updateGachaKeyConfigSchema = z.object({
+    maxTier: z.number().int().min(2).max(12).optional().default(12),
+    rules: z
+        .array(gachaTierKeyRuleSchema)
+        .min(1, 'Cần ít nhất 1 quy tắc tầng')
+        .max(11, 'Tối đa 11 quy tắc cho Tầng 1→12'),
+});
+
 export type CreateGachaItemInput = z.infer<typeof createGachaItemSchema>;
 export type UpdateGachaItemInput = z.infer<typeof updateGachaItemSchema>;
+export type UpdateGachaKeyConfigInput = z.infer<typeof updateGachaKeyConfigSchema>;

@@ -45,6 +45,7 @@ async function applyDecayToUser(
     now: Date
 ): Promise<void> {
     user.gachaTier = nextTier;
+    user.gachaSpinsInTier = 0;
     user.gachaTierEnteredAt = now;
     await user.save();
 
@@ -61,10 +62,10 @@ async function applyDecayToUser(
 }
 
 /**
- * Kiểm tra và xử lý hạ tầng Gacha sau mỗi 14 ngày (hỗ trợ cả 10 tầng).
+ * Kiểm tra và xử lý hạ tầng Gacha sau mỗi 14 ngày (hỗ trợ tối đa 12 tầng).
  * - Tầng 1 và Tầng 3: Không bao giờ hạ.
  * - Tầng 2: Nếu đã ở tầng >= 14 ngày, hạ về Tầng 1.
- * - Tầng 4..10: Nếu đã ở tầng >= 14 ngày, hạ 1 tầng nhưng chặn sàn ở Tầng 3.
+ * - Tầng 4..12: Nếu đã ở tầng >= 14 ngày, hạ 1 tầng nhưng chặn sàn ở Tầng 3.
  * - User thiếu `gachaTierEnteredAt`: backfill `now` và không hạ ở lần đầu.
  *
  * @param userOrId - Đối tượng User Mongoose document hoặc userId string
@@ -189,7 +190,7 @@ export async function runBatchGachaTierDecay(now: Date = new Date()): Promise<Ga
     const bulkOps: Array<{
         updateOne: {
             filter: { _id: unknown };
-            update: { $set: { gachaTier?: number; gachaTierEnteredAt: Date } };
+            update: { $set: { gachaTier?: number; gachaSpinsInTier?: number; gachaTierEnteredAt: Date } };
         };
     }> = [];
     const notifications: Array<{
@@ -225,7 +226,7 @@ export async function runBatchGachaTierDecay(now: Date = new Date()): Promise<Ga
             bulkOps.push({
                 updateOne: {
                     filter: { _id: user._id },
-                    update: { $set: { gachaTier: nextTier, gachaTierEnteredAt: now } },
+                    update: { $set: { gachaTier: nextTier, gachaSpinsInTier: 0, gachaTierEnteredAt: now } },
                 },
             });
             notifications.push({

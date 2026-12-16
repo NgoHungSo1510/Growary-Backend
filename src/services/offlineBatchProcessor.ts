@@ -211,7 +211,9 @@ export async function processSingleOfflineAction(
                     user.coins -= 100;
                     coinsSpent = 100;
                 }
-                const rarity = (action.payload.rarity as GachaItemRarity) || 'common';
+                const count = Math.max(1, Math.floor(Number(action.payload.count ?? 1)));
+                user.gachaSpinsInTier = (user.gachaSpinsInTier || 0) + count;
+                const rarity = (action.payload.rarity as GachaItemRarity) || 'normal';
                 const isTierUp = Boolean(action.payload.isTierUp);
                 await recordSpinScore(userId, rarity, isTierUp);
                 await user.save();

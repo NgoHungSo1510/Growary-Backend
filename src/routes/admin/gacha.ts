@@ -2,9 +2,14 @@ import { Router, Response, NextFunction } from 'express';
 import { MilestoneReward } from '../../models';
 import { AuthRequest } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
-import { createGachaItemSchema, updateGachaItemSchema } from '../../validators/gachaValidator';
+import {
+    createGachaItemSchema,
+    updateGachaItemSchema,
+    updateGachaKeyConfigSchema,
+} from '../../validators/gachaValidator';
 import * as gachaWheelAdminService from '../../services/gachaWheelAdminService';
 import * as gachaTierService from '../../services/gachaTierService';
+import * as gachaKeyService from '../../services/gachaKeyService';
 
 const router = Router();
 
@@ -61,6 +66,34 @@ router.delete('/milestones/:id', async (req: AuthRequest, res: Response): Promis
 
 // ==================== GACHA CONFIG & TIER DECAY ====================
 
+router.get('/gacha/key-config', async (_req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const config = await gachaKeyService.getGachaTierKeyConfig();
+        res.json({ config });
+    } catch (error) { next(error); }
+});
+
+router.put('/gacha/key-config', validate(updateGachaKeyConfigSchema), async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const config = await gachaKeyService.updateGachaTierKeyConfig(req.body);
+        res.json({ config });
+    } catch (error) { next(error); }
+});
+
+router.get('/gacha/tier-decay/preview', async (_req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const candidates = await gachaTierService.previewGachaTierDecay();
+        res.json({ candidates });
+    } catch (error) { next(error); }
+});
+
+router.post('/gacha/tier-decay/run', async (_req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const result = await gachaTierService.runBatchGachaTierDecay();
+        res.json(result);
+    } catch (error) { next(error); }
+});
+
 router.get('/gacha', async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
         const tier = req.query.tier !== undefined ? Number(req.query.tier) : undefined;
@@ -87,20 +120,6 @@ router.delete('/gacha/:id', async (req: AuthRequest, res: Response, next: NextFu
     try {
         await gachaWheelAdminService.deleteGachaItem(req.params.id);
         res.json({ message: 'Gacha item deleted' });
-    } catch (error) { next(error); }
-});
-
-router.get('/gacha/tier-decay/preview', async (_req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
-    try {
-        const candidates = await gachaTierService.previewGachaTierDecay();
-        res.json({ candidates });
-    } catch (error) { next(error); }
-});
-
-router.post('/gacha/tier-decay/run', async (_req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
-    try {
-        const result = await gachaTierService.runBatchGachaTierDecay();
-        res.json(result);
     } catch (error) { next(error); }
 });
 
