@@ -153,6 +153,14 @@ export async function setQuizEventStatus(
         throw new AppError(404, 'Không tìm thấy sự kiện', 'QUIZ_NOT_FOUND');
     }
 
+    if (nextStatus === 'active' && new Date(existing.endTime).getTime() <= now.getTime()) {
+        throw new AppError(
+            400,
+            'Không thể tiếp tục cuộc thi đã quá hạn kết thúc. Hãy gia hạn thời gian kết thúc trước.',
+            'QUIZ_EVENT_EXPIRED'
+        );
+    }
+
     if (nextStatus === 'active') {
         await ensureNoOtherActiveQuizEvent(eventId, now);
     }

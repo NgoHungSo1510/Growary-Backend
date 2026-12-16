@@ -313,6 +313,24 @@ describe('Quiz Pause, Lifecycle, Seed Guard & Offline Settlement', () => {
         expect(resumedA.status).toBe('active');
         expect(resumedA.pausedAt).toBeNull();
         expect(resumedA.pausedBy).toBeNull();
+
+        // Resuming an already-expired paused event must reject with 400 QUIZ_EVENT_EXPIRED
+        const expiredPaused = makeEvent({
+            title: 'Expired Paused',
+            status: 'paused',
+            startTime: new Date(now.getTime() - 7200_000),
+            endTime: new Date(now.getTime() - 1000),
+            pausedAt: new Date(now.getTime() - 3600_000),
+        });
+        eventStore.push(expiredPaused);
+
+        await expect(
+            setQuizEventStatus(expiredPaused._id.toString(), 'active', adminId, now)
+        ).rejects.toMatchObject({
+            statusCode: 400,
+            code: 'QUIZ_EVENT_EXPIRED',
+        });
+        expect(expiredPaused.status).toBe('paused');
     });
 
     it('4. getUserQuizStatus() returns hasActiveEvent=false when the only event is paused', async () => {

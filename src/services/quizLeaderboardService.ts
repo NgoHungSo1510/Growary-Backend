@@ -1,8 +1,9 @@
 import mongoose from 'mongoose';
 import { QuizLeaderboardResponse, QuizLeaderboardEntry } from '@shared';
-import { QuizEvent, QuizAttempt, User } from '../models';
+import { QuizAttempt, User } from '../models';
 import { AppError } from '../middleware/errorHandler';
 import { QUIZ_LEADERBOARD_LIMIT } from '../constants';
+import { getActiveQuizEvent } from './quizEventLifecycleService';
 
 interface AggregatedLeaderboardDoc {
     _id: mongoose.Types.ObjectId | string;
@@ -33,7 +34,7 @@ export async function getQuizLeaderboard(
     let targetEventId = eventId;
 
     if (!targetEventId) {
-        const activeEvent = await QuizEvent.findOne({ status: 'active' });
+        const activeEvent = await getActiveQuizEvent();
         if (!activeEvent) {
             throw new AppError(404, 'Không có sự kiện trắc nghiệm nào đang diễn ra', 'QUIZ_NO_ACTIVE_EVENT');
         }

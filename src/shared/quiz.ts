@@ -71,7 +71,7 @@ export interface QuizEventDTO {
     isWeekly?: boolean;
     weekStart?: string;
     weekEnd?: string;
-    weeklyRewards?: QuizWeeklyRewardsDTO;
+    weeklyRewards?: QuizWeeklyRewardsDTO | null;
     isDistributed?: boolean;
     distributedAt?: string | null;
     pausedAt?: string | null;
@@ -84,12 +84,12 @@ export interface QuizQuestionPublic {
     difficulty: QuizDifficulty;
     grade?: number;
     subject?: QuizSubject;
-    explanation?: string;
 }
 
 export interface QuizQuestionAdminDTO extends QuizQuestionPublic {
     topic: string | Pick<QuizTopicDTO, '_id' | 'name' | 'colorAccent'>;
     correctIndex: number;
+    explanation?: string;
 }
 
 export type QuizQuestionDTO = QuizQuestionAdminDTO;

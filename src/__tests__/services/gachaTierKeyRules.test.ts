@@ -412,5 +412,14 @@ describe('Gacha Tier Key Rules (Min-Spin Gate, Hard Pity, 12-Tier Cap)', () => {
             tier: 13,
         });
         expect(invalidTier13Item.success).toBe(false);
+
+        const duplicateTierRules = updateGachaKeyConfigSchema.safeParse({
+            maxTier: 12,
+            rules: [
+                { tier: 1, minSpinsRequired: 20, hardPitySpins: 50 },
+                { tier: 1, minSpinsRequired: 25, hardPitySpins: 60 },
+            ],
+        });
+        expect(duplicateTierRules.success).toBe(false);
     });
 });

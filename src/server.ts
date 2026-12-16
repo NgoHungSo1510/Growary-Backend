@@ -38,6 +38,7 @@ import { startAutoBackupCronJob } from './jobs/autoBackup';
 import { startSeasonPassCronJob } from './jobs/seasonPassJob';
 import { startAutoApproveCronJob } from './jobs/autoApproveJob';
 import { startQuizWeeklyJob } from './jobs/quizWeeklyJob';
+import { ensureQuizV32Indexes } from './config/quizIndexes';
 import { ensureQuizSampleSeed } from './seeds/quizSampleData';
 
 const app = express();
@@ -116,6 +117,7 @@ app.use(errorHandler);
 const startServer = async () => {
     try {
         await connectDB();
+        await ensureQuizV32Indexes();
         await ensureQuizSampleSeed();
         startStreakCronJob();
         startBossSchedulerJob();

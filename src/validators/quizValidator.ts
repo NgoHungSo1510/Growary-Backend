@@ -138,7 +138,7 @@ export const updateQuizEventSchema = z
         colorIcon: z.string().regex(hexColorRegex, 'Màu icon phải là mã Hex #RRGGBB').optional(),
         iconName: z.string().max(50).optional(),
         status: z.enum(['upcoming', 'active', 'paused', 'completed']).optional(),
-        weeklyRewards: quizWeeklyRewardsSchema.optional(),
+        weeklyRewards: quizWeeklyRewardsSchema.nullable().optional(),
     })
     .refine(
         (data) => {

@@ -19,10 +19,13 @@ import { AppError } from '../../middleware/errorHandler';
 jest.mock('../../models', () => ({
     QuizEvent: {
         find: jest.fn(),
+        findOne: jest.fn(),
         findById: jest.fn(),
         create: jest.fn(),
         findByIdAndUpdate: jest.fn(),
         findByIdAndDelete: jest.fn(),
+        findOneAndUpdate: jest.fn(),
+        updateMany: jest.fn(),
     },
     QuizTopic: {
         find: jest.fn(),
@@ -123,6 +126,41 @@ describe('Quiz Admin Service', () => {
                 statusCode: 404,
                 code: 'QUIZ_NOT_FOUND',
             });
+        });
+
+        it('unsets weeklyRewards when updateQuizEvent receives weeklyRewards: null', async () => {
+            const id = '507f1f77bcf86cd799439011';
+            (QuizEvent.findByIdAndUpdate as jest.Mock).mockResolvedValue({ _id: id, title: 'Updated' });
+
+            await updateQuizEvent(id, { title: 'Updated', weeklyRewards: null });
+
+            expect(QuizEvent.findByIdAndUpdate).toHaveBeenCalledWith(
+                id,
+                {
+                    $set: { title: 'Updated' },
+                    $unset: { weeklyRewards: 1 },
+                },
+                { new: true }
+            );
+        });
+
+        it('calls syncQuizEventStatuses inside listQuizEvents before returning sorted events', async () => {
+            const mockEvents = [{ _id: 'e1', title: 'Event 1' }];
+            (QuizEvent.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 1 });
+            (QuizEvent.findOne as jest.Mock).mockResolvedValue(null);
+            (QuizEvent.findOneAndUpdate as jest.Mock).mockResolvedValue(null);
+            (QuizEvent.find as jest.Mock).mockReturnValue({
+                sort: jest.fn().mockResolvedValue(mockEvents),
+            });
+
+            const events = await listQuizEvents();
+
+            expect(QuizEvent.updateMany).toHaveBeenCalledWith(
+                expect.objectContaining({ status: 'active' }),
+                { $set: { status: 'completed' } }
+            );
+            expect(QuizEvent.findOneAndUpdate).toHaveBeenCalled();
+            expect(events).toEqual(mockEvents);
         });
     });
 

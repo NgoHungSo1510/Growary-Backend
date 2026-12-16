@@ -151,7 +151,10 @@ export const updateGachaKeyConfigSchema = z.object({
     rules: z
         .array(gachaTierKeyRuleSchema)
         .min(1, 'Cần ít nhất 1 quy tắc tầng')
-        .max(11, 'Tối đa 11 quy tắc cho Tầng 1→12'),
+        .max(11, 'Tối đa 11 quy tắc cho Tầng 1→12')
+        .refine((rules) => new Set(rules.map((r) => r.tier)).size === rules.length, {
+            message: 'Không được trùng số tầng trong danh sách quy tắc',
+        }),
 });
 
 export type CreateGachaItemInput = z.infer<typeof createGachaItemSchema>;

@@ -23,6 +23,7 @@ import {
 import {
     ensureNoOtherActiveQuizEvent,
     setQuizEventStatus,
+    syncQuizEventStatuses,
 } from './quizEventLifecycleService';
 import {
     distributeWeeklyQuizRewards,
@@ -58,6 +59,7 @@ export interface PaginatedQuizQuestionsResult {
  * @returns Array of all QuizEvent documents
  */
 export async function listQuizEvents(): Promise<IQuizEvent[]> {
+    await syncQuizEventStatuses();
     return QuizEvent.find().sort({ createdAt: -1 });
 }
 
@@ -93,16 +95,27 @@ export async function updateQuizEvent(
         await ensureNoOtherActiveQuizEvent(id);
     }
 
-    const updatePayload: Record<string, unknown> = { ...input };
+    const { weeklyRewards, ...rest } = input;
+    const setPayload: Record<string, unknown> = { ...rest };
     if (input.status === 'paused') {
-        updatePayload.pausedAt = new Date();
-        updatePayload.pausedBy = adminUserId ? new mongoose.Types.ObjectId(adminUserId) : null;
+        setPayload.pausedAt = new Date();
+        setPayload.pausedBy = adminUserId ? new mongoose.Types.ObjectId(adminUserId) : null;
     } else if (input.status !== undefined) {
-        updatePayload.pausedAt = null;
-        updatePayload.pausedBy = null;
+        setPayload.pausedAt = null;
+        setPayload.pausedBy = null;
     }
 
-    const event = await QuizEvent.findByIdAndUpdate(id, updatePayload, { new: true });
+    const updateQuery: Record<string, unknown> = {};
+    if (weeklyRewards === null) {
+        updateQuery.$unset = { weeklyRewards: 1 };
+    } else if (weeklyRewards !== undefined) {
+        setPayload.weeklyRewards = weeklyRewards;
+    }
+    if (Object.keys(setPayload).length > 0) {
+        updateQuery.$set = setPayload;
+    }
+
+    const event = await QuizEvent.findByIdAndUpdate(id, updateQuery, { new: true });
     if (!event) {
         throw new AppError(404, 'Không tìm thấy sự kiện', 'QUIZ_NOT_FOUND');
     }

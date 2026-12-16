@@ -156,7 +156,7 @@ describe('Quiz Service - Player Workflow', () => {
             // Verify NO correctIndex or explanation leaked before answering
             for (const q of session.questions) {
                 expect((q as unknown as Record<string, unknown>).correctIndex).toBeUndefined();
-                expect(q.explanation).toBeUndefined();
+                expect(q).not.toHaveProperty('explanation');
             }
         });
 
@@ -223,7 +223,7 @@ describe('Quiz Service - Player Workflow', () => {
             expect(session.questions).toHaveLength(2);
             for (const q of session.questions) {
                 expect((q as unknown as Record<string, unknown>).correctIndex).toBeUndefined();
-                expect(q.explanation).toBeUndefined();
+                expect(q).not.toHaveProperty('explanation');
             }
         });
 
