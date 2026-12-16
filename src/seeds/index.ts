@@ -7,6 +7,7 @@ import { seedAccounts } from './seed-accounts';
 import { seedRewards } from './seed-rewards';
 import { seedEconomyItems } from './seedEconomyItems';
 import { seedMysteryBoxes } from './seedMysteryBoxes';
+import { seedGachaWheel } from './seed_gacha';
 import { seedQuiz } from './quizSeed';
 import { seedSeasonPass } from './seedSeasonPass';
 
@@ -34,6 +35,10 @@ async function main(): Promise<void> {
             console.log('\n--- 3. Seeding Standard & Seasonal Mystery Boxes ---');
             const boxReport = await seedMysteryBoxes();
             console.log(`✅ Mystery boxes: +${boxReport.boxesUpserted}`);
+
+            console.log('\n--- 3b. Seeding 12-Tier Gacha Wheel (120 Items) ---');
+            const gachaCount = await seedGachaWheel();
+            console.log(`✅ Gacha wheel items upserted: ${gachaCount}`);
         }
 
         if (doQuiz) {
