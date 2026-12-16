@@ -153,10 +153,140 @@ describe('Quiz Service - Player Workflow', () => {
             expect(session.currentIndex).toBe(1);
             expect(session.streakCount).toBe(1);
             expect(session.questions.length).toBe(2);
-            // Verify NO correctIndex leaked
+            // Verify NO correctIndex or explanation leaked before answering
             for (const q of session.questions) {
-                expect((q as any).correctIndex).toBeUndefined();
+                expect((q as unknown as Record<string, unknown>).correctIndex).toBeUndefined();
+                expect(q.explanation).toBeUndefined();
             }
+        });
+
+        it('uses $sample excluding seenQuestionIds and omits explanation on pre-answer session', async () => {
+            const seenId = new mongoose.Types.ObjectId();
+            (QuizEvent.findOne as jest.Mock).mockResolvedValue(mockEvent);
+            (QuizAttempt.findOne as jest.Mock).mockReturnValueOnce({
+                populate: jest.fn().mockResolvedValue(null),
+            });
+            (QuizAttempt.countDocuments as jest.Mock).mockResolvedValue(0);
+            (QuizAttempt.distinct as jest.Mock)
+                .mockResolvedValueOnce([]) // usedTopics
+                .mockResolvedValueOnce([seenId]); // seenQuestionIds
+            (QuizTopic.find as jest.Mock).mockResolvedValue([
+                {
+                    _id: new mongoose.Types.ObjectId(topicId),
+                    name: 'Lịch Sử Việt Nam',
+                    description: 'Mô tả',
+                    colorAccent: '#B91C1C',
+                    iconName: 'history-edu',
+                    isActive: true,
+                },
+            ]);
+            (QuizQuestion.aggregate as jest.Mock)
+                .mockResolvedValueOnce([{ _id: new mongoose.Types.ObjectId(topicId), count: 10 }])
+                .mockResolvedValueOnce([
+                    {
+                        _id: new mongoose.Types.ObjectId(q1Id),
+                        question: 'Q1',
+                        options: ['1', '2', '3', '4'],
+                        difficulty: 'easy',
+                        correctIndex: 0,
+                        explanation: 'Giải thích mật Q1',
+                    },
+                    {
+                        _id: new mongoose.Types.ObjectId(q2Id),
+                        question: 'Q2',
+                        options: ['1', '2', '3', '4'],
+                        difficulty: 'medium',
+                        correctIndex: 1,
+                        explanation: 'Giải thích mật Q2',
+                    },
+                ]);
+            (QuizAttempt.create as jest.Mock).mockResolvedValue({
+                _id: new mongoose.Types.ObjectId(attemptId),
+                topic: new mongoose.Types.ObjectId(topicId),
+                startedAt: fixedNow,
+                answeredCount: 0,
+                currentStreak: 0,
+                answers: [{ questionId: q1Id }, { questionId: q2Id }],
+            });
+
+            const session = await startOrResumeQuizAttempt(userId, fixedNow);
+
+            expect(QuizQuestion.aggregate).toHaveBeenNthCalledWith(2, [
+                {
+                    $match: {
+                        topic: expect.any(mongoose.Types.ObjectId),
+                        _id: { $nin: [seenId] },
+                    },
+                },
+                { $sample: { size: 2 } },
+            ]);
+            expect(session.questions).toHaveLength(2);
+            for (const q of session.questions) {
+                expect((q as unknown as Record<string, unknown>).correctIndex).toBeUndefined();
+                expect(q.explanation).toBeUndefined();
+            }
+        });
+
+        it('tops up with fallback $sample when unseen questions are fewer than questionsPerAttempt', async () => {
+            const seenId = new mongoose.Types.ObjectId();
+            (QuizEvent.findOne as jest.Mock).mockResolvedValue(mockEvent);
+            (QuizAttempt.findOne as jest.Mock).mockReturnValueOnce({
+                populate: jest.fn().mockResolvedValue(null),
+            });
+            (QuizAttempt.countDocuments as jest.Mock).mockResolvedValue(0);
+            (QuizAttempt.distinct as jest.Mock)
+                .mockResolvedValueOnce([])
+                .mockResolvedValueOnce([seenId]);
+            (QuizTopic.find as jest.Mock).mockResolvedValue([
+                {
+                    _id: new mongoose.Types.ObjectId(topicId),
+                    name: 'Địa Lý',
+                    description: 'Mô tả',
+                    colorAccent: '#0F766E',
+                    iconName: 'terrain',
+                    isActive: true,
+                },
+            ]);
+            (QuizQuestion.aggregate as jest.Mock)
+                .mockResolvedValueOnce([{ _id: new mongoose.Types.ObjectId(topicId), count: 5 }])
+                .mockResolvedValueOnce([
+                    {
+                        _id: new mongoose.Types.ObjectId(q1Id),
+                        question: 'Unseen Q1',
+                        options: ['A', 'B', 'C', 'D'],
+                        difficulty: 'easy',
+                    },
+                ])
+                .mockResolvedValueOnce([
+                    {
+                        _id: new mongoose.Types.ObjectId(q2Id),
+                        question: 'Fallback Q2',
+                        options: ['A', 'B', 'C', 'D'],
+                        difficulty: 'medium',
+                    },
+                ]);
+            (QuizAttempt.create as jest.Mock).mockResolvedValue({
+                _id: new mongoose.Types.ObjectId(attemptId),
+                topic: new mongoose.Types.ObjectId(topicId),
+                startedAt: fixedNow,
+                answeredCount: 0,
+                currentStreak: 0,
+                answers: [{ questionId: q1Id }, { questionId: q2Id }],
+            });
+
+            const session = await startOrResumeQuizAttempt(userId, fixedNow);
+
+            expect(QuizQuestion.aggregate).toHaveBeenCalledTimes(3);
+            expect(QuizQuestion.aggregate).toHaveBeenNthCalledWith(3, [
+                {
+                    $match: {
+                        topic: expect.any(mongoose.Types.ObjectId),
+                        _id: { $nin: [expect.any(mongoose.Types.ObjectId)] },
+                    },
+                },
+                { $sample: { size: 1 } },
+            ]);
+            expect(session.questions.map((q) => q._id)).toEqual([q1Id, q2Id]);
         });
 
         it('returns existing attempt when create encounters duplicate key race (E11000)', async () => {
@@ -177,13 +307,12 @@ describe('Quiz Service - Player Workflow', () => {
                     isActive: true,
                 },
             ]);
-            (QuizQuestion.aggregate as jest.Mock).mockResolvedValue([
-                { _id: new mongoose.Types.ObjectId(topicId), count: 5 },
-            ]);
-            (QuizQuestion.find as jest.Mock).mockResolvedValue([
-                { _id: new mongoose.Types.ObjectId(q1Id), question: 'Q1', options: ['1','2','3','4'], difficulty: 'easy' },
-                { _id: new mongoose.Types.ObjectId(q2Id), question: 'Q2', options: ['1','2','3','4'], difficulty: 'easy' },
-            ]);
+            (QuizQuestion.aggregate as jest.Mock)
+                .mockResolvedValueOnce([{ _id: new mongoose.Types.ObjectId(topicId), count: 5 }])
+                .mockResolvedValueOnce([
+                    { _id: new mongoose.Types.ObjectId(q1Id), question: 'Q1', options: ['1', '2', '3', '4'], difficulty: 'easy' },
+                    { _id: new mongoose.Types.ObjectId(q2Id), question: 'Q2', options: ['1', '2', '3', '4'], difficulty: 'easy' },
+                ]);
 
             // Attempt.create throws E11000 duplicate key error
             const duplicateError: any = new Error('E11000 duplicate key error');
@@ -389,6 +518,55 @@ describe('Quiz Service - Player Workflow', () => {
 
             expect(result.isCorrect).toBe(true);
             expect(result.speedBonusCoins).toBe(0); // Disabled because it was resumed!
+        });
+
+        it('returns explanation in QuizAnswerResult after submitting an answer', async () => {
+            const existingAttempt = {
+                _id: new mongoose.Types.ObjectId(attemptId),
+                user: new mongoose.Types.ObjectId(userId),
+                status: 'in_progress',
+                startedAt: new Date(fixedNow.getTime() - 10000),
+                lastAnsweredAt: null,
+                speedBonusDisabledIndex: null,
+                answeredCount: 0,
+                currentStreak: 0,
+                maxStreak: 0,
+                quizEvent: new mongoose.Types.ObjectId(eventId),
+                answers: [
+                    {
+                        questionId: new mongoose.Types.ObjectId(q1Id),
+                        selectedIndex: -1,
+                        isCorrect: false,
+                        timeSpent: 0,
+                        answeredAt: null,
+                    },
+                ],
+            };
+
+            (QuizAttempt.findOne as jest.Mock).mockResolvedValue(existingAttempt);
+            (QuizQuestion.findById as jest.Mock).mockResolvedValue({
+                _id: new mongoose.Types.ObjectId(q1Id),
+                correctIndex: 2,
+                explanation: 'Chiến thắng Bạch Đằng năm 938 do Ngô Quyền lãnh đạo.',
+            });
+            (QuizEvent.findById as jest.Mock).mockResolvedValue(mockEvent);
+            (QuizAttempt.findOneAndUpdate as jest.Mock).mockResolvedValue({
+                ...existingAttempt,
+                answeredCount: 1,
+            });
+
+            const result = await submitQuestionAnswer(
+                userId,
+                {
+                    attemptId,
+                    questionId: q1Id,
+                    selectedIndex: 2,
+                    timeSpent: 5,
+                },
+                fixedNow
+            );
+
+            expect(result.explanation).toBe('Chiến thắng Bạch Đằng năm 938 do Ngô Quyền lãnh đạo.');
         });
     });
 

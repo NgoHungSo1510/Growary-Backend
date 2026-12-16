@@ -5,6 +5,10 @@ import { LIFESTYLE_TOPICS } from './quizTopicsLifestyle';
 import { MODERN_TOPICS } from './quizTopicsModern';
 import { ENGLISH_JUNIOR_TOPICS } from './quizTopicsEnglishJunior';
 import { ENGLISH_SENIOR_TOPICS } from './quizTopicsEnglishSenior';
+import { HISTORY_TOPICS } from './quizTopicsHistory';
+import { GEOGRAPHY_TOPICS } from './quizTopicsGeography';
+import { CIVICS_LITERATURE_TOPICS } from './quizTopicsCivicsLiterature';
+import { VIETNAMESE_SOCIAL_TOPICS } from './quizTopicsVietnameseSocial';
 
 export interface QuizSeedQuestion {
   question: string;
@@ -58,8 +62,8 @@ export function mapGradedQuestions(
 }
 
 /**
- * Ngân hàng 320 câu hỏi tuyển chọn (curated questions bank)
- * Gồm 12 chủ đề phong phú (8 nền tảng + 4 Tiếng Anh Lớp 8-12), cân bằng độ khó và tỉ lệ đáp án.
+ * Ngân hàng 640 câu hỏi tuyển chọn (curated questions bank)
+ * Gồm 20 chủ đề phong phú (8 nền tảng + 4 Tiếng Anh + 8 Khoa học Xã hội Lớp 8-12), cân bằng độ khó và tỉ lệ đáp án.
  */
 export const QUIZ_SEED_TOPICS: QuizSeedTopic[] = [
   ...NATURE_HISTORY_TOPICS,
@@ -68,4 +72,8 @@ export const QUIZ_SEED_TOPICS: QuizSeedTopic[] = [
   ...MODERN_TOPICS,
   ...ENGLISH_JUNIOR_TOPICS,
   ...ENGLISH_SENIOR_TOPICS,
+  ...HISTORY_TOPICS,
+  ...GEOGRAPHY_TOPICS,
+  ...CIVICS_LITERATURE_TOPICS,
+  ...VIETNAMESE_SOCIAL_TOPICS,
 ];

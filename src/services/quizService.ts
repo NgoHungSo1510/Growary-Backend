@@ -170,7 +170,12 @@ export async function submitQuestionAnswer(
     const existingAnswer = attempt.answers[idx];
     if (existingAnswer.answeredAt !== null && existingAnswer.answeredAt !== undefined) {
         const qDoc = await QuizQuestion.findById(payload.questionId);
-        return buildAlreadyAnsweredResult(existingAnswer, qDoc?.correctIndex ?? -1, attempt.currentStreak);
+        return buildAlreadyAnsweredResult(
+            existingAnswer,
+            qDoc?.correctIndex ?? -1,
+            attempt.currentStreak,
+            qDoc?.explanation
+        );
     }
 
     if (idx !== attempt.answeredCount) {
@@ -233,7 +238,12 @@ export async function submitQuestionAnswer(
         const recheck = await QuizAttempt.findById(attempt._id);
         const recheckAnswer = recheck?.answers[idx];
         if (recheck && recheckAnswer?.answeredAt) {
-            return buildAlreadyAnsweredResult(recheckAnswer, question.correctIndex, recheck.currentStreak);
+            return buildAlreadyAnsweredResult(
+                recheckAnswer,
+                question.correctIndex,
+                recheck.currentStreak,
+                question.explanation
+            );
         }
         throw new AppError(409, 'Xảy ra xung đột khi ghi nhận câu trả lời', 'QUIZ_CONCURRENT_UPDATE');
     }
@@ -246,6 +256,7 @@ export async function submitQuestionAnswer(
         speedBonusCoins: scored.speedBonusCoins,
         streakBonusCoins: scored.streakBonusCoins,
         alreadyAnswered: false,
+        ...(question.explanation ? { explanation: question.explanation } : {}),
     };
 }
 

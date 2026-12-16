@@ -1,4 +1,5 @@
 import { Response, NextFunction } from 'express';
+import { QuizDifficulty } from '@shared';
 import { AuthRequest } from '../middleware/auth';
 import * as quizAdminService from '../services/quizAdminService';
 
@@ -143,8 +144,8 @@ export const updateTopic = async (
 };
 
 /**
- * GET /admin/quiz/questions?topicId=xxx
- * Lists quiz questions, optionally filtered by topic
+ * GET /admin/quiz/questions?page=1&limit=25&topicId=...&difficulty=...&grade=...&search=...
+ * Lists quiz questions with filtering and pagination
  */
 export const getQuestions = async (
     req: AuthRequest,
@@ -152,9 +153,37 @@ export const getQuestions = async (
     next: NextFunction
 ): Promise<void> => {
     try {
-        const topicId = typeof req.query.topicId === 'string' ? req.query.topicId : undefined;
-        const questions = await quizAdminService.listQuizQuestions(topicId);
-        res.json({ questions });
+        const topicId =
+            typeof req.query.topicId === 'string' && req.query.topicId
+                ? req.query.topicId
+                : undefined;
+        const difficulty =
+            typeof req.query.difficulty === 'string' && req.query.difficulty
+                ? (req.query.difficulty as QuizDifficulty)
+                : undefined;
+        const rawGrade = req.query.grade;
+        const grade =
+            rawGrade !== undefined && rawGrade !== '' && !Number.isNaN(Number(rawGrade))
+                ? Number(rawGrade)
+                : undefined;
+        const search =
+            typeof req.query.search === 'string' && req.query.search.trim()
+                ? req.query.search.trim()
+                : undefined;
+        const rawPage = Number(req.query.page);
+        const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+        const rawLimit = Number(req.query.limit);
+        const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? rawLimit : 25;
+
+        const result = await quizAdminService.listQuizQuestions({
+            topicId,
+            difficulty,
+            grade,
+            search,
+            page,
+            limit,
+        });
+        res.json(result);
     } catch (error) {
         next(error);
     }

@@ -3,6 +3,18 @@ import { QUIZ_QUESTION_TIME_SEC } from '../constants';
 
 const objectIdRegex = /^[0-9a-fA-F]{24}$/;
 const hexColorRegex = /^#[0-9A-Fa-f]{6}$/;
+const QUIZ_SUBJECT_VALUES = [
+    'english',
+    'history',
+    'geography',
+    'civics',
+    'literature',
+    'social',
+    'general',
+] as const;
+
+const optionalNonEmptyString = (schema: z.ZodTypeAny) =>
+    z.preprocess((val) => (val === '' || val === null ? undefined : val), schema.optional());
 
 /**
  * Zod validation schema for submitting an answer in a quiz attempt
@@ -141,12 +153,32 @@ export const createQuizTopicSchema = z.object({
     colorAccent: z.string().regex(hexColorRegex, 'Màu điểm nhấn phải là mã Hex #RRGGBB').optional().default('#2563EB'),
     iconName: z.string().max(50).optional().default('quiz'),
     isActive: z.boolean().optional().default(true),
+    subject: z.enum(QUIZ_SUBJECT_VALUES).optional().default('general'),
+    minGrade: z
+        .number({ message: 'minGrade phải là số' })
+        .int('minGrade phải là số nguyên')
+        .min(6, 'minGrade tối thiểu là 6')
+        .max(12, 'minGrade tối đa là 12')
+        .optional()
+        .default(8),
 });
 
 /**
  * Zod validation schema for updating a quiz topic (Admin)
  */
 export const updateQuizTopicSchema = createQuizTopicSchema.partial();
+
+/**
+ * Zod validation schema for listing quiz questions with filters & pagination (Admin)
+ */
+export const listQuizQuestionsQuerySchema = z.object({
+    topicId: optionalNonEmptyString(z.string().regex(objectIdRegex, 'topicId phải là MongoDB ObjectId hợp lệ')),
+    difficulty: optionalNonEmptyString(z.enum(['easy', 'medium', 'hard'])),
+    grade: optionalNonEmptyString(z.coerce.number().int().min(6).max(12)),
+    search: optionalNonEmptyString(z.string().trim().max(200)),
+    page: optionalNonEmptyString(z.coerce.number().int().min(1)).default(1),
+    limit: optionalNonEmptyString(z.coerce.number().int().min(1).max(100)).default(25),
+});
 
 /**
  * Zod validation schema for creating a quiz question (Admin)
@@ -178,6 +210,19 @@ export const createQuizQuestionSchema = z.object({
         .min(0, 'correctIndex tối thiểu là 0')
         .max(3, 'correctIndex tối đa là 3'),
     difficulty: z.enum(['easy', 'medium', 'hard']).optional().default('medium'),
+    grade: z
+        .number({ message: 'grade phải là số' })
+        .int('grade phải là số nguyên')
+        .min(6, 'grade tối thiểu là 6')
+        .max(12, 'grade tối đa là 12')
+        .optional(),
+    subject: z.enum(QUIZ_SUBJECT_VALUES).optional(),
+    explanation: z
+        .string()
+        .trim()
+        .min(5, 'Giải thích tối thiểu 5 ký tự')
+        .max(500, 'Giải thích tối đa 500 ký tự')
+        .optional(),
 });
 
 /**
@@ -195,4 +240,7 @@ export const updateQuizQuestionSchema = z.object({
         .optional(),
     correctIndex: z.number().int().min(0).max(3).optional(),
     difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
+    grade: z.number().int().min(6).max(12).optional(),
+    subject: z.enum(QUIZ_SUBJECT_VALUES).optional(),
+    explanation: z.string().trim().min(5).max(500).optional(),
 });

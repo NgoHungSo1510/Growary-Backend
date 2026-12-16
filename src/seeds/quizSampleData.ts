@@ -2,7 +2,7 @@ import { QuizTopic, QuizQuestion } from '../models';
 import { QUIZ_SEED_TOPICS } from './data/quizQuestions';
 import { seedQuizQuestionBank } from './quizSeed';
 
-const MIN_QUIZ_BANK_COUNT = 160;
+const MIN_QUIZ_BANK_COUNT = 600;
 
 /**
  * Ensures the quiz question bank (topics and questions) is populated on server boot.

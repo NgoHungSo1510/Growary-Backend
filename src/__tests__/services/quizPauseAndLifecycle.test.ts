@@ -87,6 +87,7 @@ jest.mock('../../models', () => {
             find: jest.fn(),
             findOne: jest.fn(),
             findOneAndUpdate: jest.fn(),
+            bulkWrite: jest.fn(),
             aggregate: jest.fn(),
         },
         QuizAttempt: {
@@ -225,8 +226,8 @@ describe('Quiz Pause, Lifecycle, Seed Guard & Offline Settlement', () => {
         const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
         // Case A: question bank already populated -> nothing seeded, no QuizEvent touched
-        (QuizTopic.countDocuments as jest.Mock).mockResolvedValue(8);
-        (QuizQuestion.countDocuments as jest.Mock).mockResolvedValue(160);
+        (QuizTopic.countDocuments as jest.Mock).mockResolvedValue(20);
+        (QuizQuestion.countDocuments as jest.Mock).mockResolvedValue(640);
 
         await ensureQuizSampleSeed();
 
@@ -246,14 +247,13 @@ describe('Quiz Pause, Lifecycle, Seed Guard & Offline Settlement', () => {
             _id: new mongoose.Types.ObjectId(),
             name: filter.name,
         }));
-        (QuizQuestion.findOne as jest.Mock).mockResolvedValue(null);
-        (QuizQuestion.findOneAndUpdate as jest.Mock).mockResolvedValue({});
+        (QuizQuestion.bulkWrite as jest.Mock).mockResolvedValue({ upsertedCount: 40 });
 
         await ensureQuizSampleSeed();
 
         expect(errorSpy).not.toHaveBeenCalled();
         expect(QuizTopic.findOneAndUpdate).toHaveBeenCalled();
-        expect(QuizQuestion.findOneAndUpdate).toHaveBeenCalled();
+        expect(QuizQuestion.bulkWrite).toHaveBeenCalled();
         expect(QuizEvent.findOneAndUpdate).not.toHaveBeenCalled();
         expect(QuizEvent.create).not.toHaveBeenCalled();
         expect(pausedEvent.status).toBe('paused');

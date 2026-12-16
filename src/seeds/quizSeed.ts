@@ -47,6 +47,8 @@ export async function seedQuizQuestionBank(): Promise<
             colorAccent: topicFields.colorAccent,
             iconName: topicFields.iconName,
             isActive: true,
+            subject: topicFields.subject ?? 'general',
+            minGrade: topicFields.minGrade ?? 8,
           },
         },
         { upsert: true, new: true, setDefaultsOnInsert: true }
@@ -59,28 +61,28 @@ export async function seedQuizQuestionBank(): Promise<
       continue;
     }
 
-    for (const q of questions) {
-      const existingQuestion = await QuizQuestion.findOne({
-        topic: topicDoc._id,
-        question: q.question,
-      });
-
-      if (!existingQuestion) {
-        await QuizQuestion.findOneAndUpdate(
-          { topic: topicDoc._id, question: q.question },
-          {
-            $setOnInsert: {
-              topic: topicDoc._id,
-              question: q.question,
-              options: q.options,
-              correctIndex: q.correctIndex,
-              difficulty: q.difficulty,
-            },
+    const questionOps = questions.map((q) => ({
+      updateOne: {
+        filter: { topic: topicDoc._id, question: q.question },
+        update: {
+          $setOnInsert: {
+            topic: topicDoc._id,
+            question: q.question,
+            options: q.options,
+            correctIndex: q.correctIndex,
+            difficulty: q.difficulty,
+            ...(q.grade !== undefined ? { grade: q.grade } : {}),
+            ...(q.subject !== undefined ? { subject: q.subject } : {}),
+            ...(q.explanation !== undefined ? { explanation: q.explanation } : {}),
           },
-          { upsert: true, new: true, setDefaultsOnInsert: true }
-        );
-        report.questionsCreated++;
-      }
+        },
+        upsert: true,
+      },
+    }));
+
+    if (questionOps.length > 0) {
+      const bulkResult = await QuizQuestion.bulkWrite(questionOps, { ordered: false });
+      report.questionsCreated += bulkResult.upsertedCount;
     }
   }
 

@@ -1,11 +1,12 @@
 import { Router } from 'express';
-import { validate } from '../../middleware/validate';
+import { validate, validateQuery } from '../../middleware/validate';
 import {
     createQuizEventSchema,
     updateQuizEventSchema,
     updateQuizEventStatusSchema,
     createQuizTopicSchema,
     updateQuizTopicSchema,
+    listQuizQuestionsQuerySchema,
     createQuizQuestionSchema,
     updateQuizQuestionSchema,
 } from '../../validators/quizValidator';
@@ -26,7 +27,7 @@ router.post('/quiz/topics', validate(createQuizTopicSchema), quizAdminController
 router.put('/quiz/topics/:id', validate(updateQuizTopicSchema), quizAdminController.updateTopic);
 
 // ==================== QUIZ QUESTION MANAGEMENT ====================
-router.get('/quiz/questions', quizAdminController.getQuestions);
+router.get('/quiz/questions', validateQuery(listQuizQuestionsQuerySchema), quizAdminController.getQuestions);
 router.post('/quiz/questions', validate(createQuizQuestionSchema), quizAdminController.createQuestion);
 router.put('/quiz/questions/:id', validate(updateQuizQuestionSchema), quizAdminController.updateQuestion);
 router.delete('/quiz/questions/:id', quizAdminController.deleteQuestion);

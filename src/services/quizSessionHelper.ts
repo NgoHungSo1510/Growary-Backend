@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import {
     QuizDifficulty,
+    QuizSubject,
     QuizQuestionPublic,
     QuizSessionDTO,
     QuizAnswerResult,
@@ -32,6 +33,8 @@ export interface QuizQuestionSessionSource {
     question: string;
     options: string[];
     difficulty: QuizDifficulty;
+    grade?: number;
+    subject?: QuizSubject;
 }
 
 export interface QuizTopicSessionSource {
@@ -79,11 +82,14 @@ export async function buildSessionDTO(
         }
     }
 
+    // Never expose correctIndex or explanation in pre-answer session payload
     const publicQuestions: QuizQuestionPublic[] = questionDocs.map((q) => ({
         _id: q._id.toString(),
         question: q.question,
         options: q.options,
         difficulty: q.difficulty,
+        ...(q.grade !== undefined ? { grade: q.grade } : {}),
+        ...(q.subject !== undefined ? { subject: q.subject } : {}),
     }));
 
     const topicObj = (topicOverride ?? attempt.topic) as QuizTopicSessionSource | undefined;
@@ -185,18 +191,39 @@ export async function pickTopicAndQuestionsForAttempt(
     }
 
     const topic = candidateTopics[Math.floor(Math.random() * candidateTopics.length)];
-    const allQuestions = await QuizQuestion.find({ topic: topic._id });
+    const rawSeenIds = (await QuizAttempt.distinct('answers.questionId', {
+        user: userId,
+        quizEvent: event._id,
+    })) as Array<mongoose.Types.ObjectId | string>;
+    const seenQuestionIds = (rawSeenIds ?? []).map((id) =>
+        typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id
+    );
 
-    // Fisher-Yates shuffle
-    const pool = [...allQuestions];
-    for (let i = pool.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [pool[i], pool[j]] = [pool[j], pool[i]];
+    const primarySample = (await QuizQuestion.aggregate([
+        { $match: { topic: topic._id, _id: { $nin: seenQuestionIds } } },
+        { $sample: { size: event.questionsPerAttempt } },
+    ])) as IQuizQuestion[];
+
+    let selectedQuestions = primarySample;
+    if (selectedQuestions.length < event.questionsPerAttempt) {
+        const pickedIds = selectedQuestions.map((q) =>
+            typeof q._id === 'string' ? new mongoose.Types.ObjectId(q._id) : q._id
+        );
+        const remaining = event.questionsPerAttempt - selectedQuestions.length;
+        const fallbackMatch: Record<string, unknown> =
+            pickedIds.length > 0
+                ? { topic: topic._id, _id: { $nin: pickedIds } }
+                : { topic: topic._id };
+        const fallbackSample = (await QuizQuestion.aggregate([
+            { $match: fallbackMatch },
+            { $sample: { size: remaining } },
+        ])) as IQuizQuestion[];
+        selectedQuestions = [...selectedQuestions, ...fallbackSample];
     }
 
     return {
         topic,
-        selectedQuestions: pool.slice(0, event.questionsPerAttempt),
+        selectedQuestions,
     };
 }
 
@@ -206,12 +233,14 @@ export async function pickTopicAndQuestionsForAttempt(
  * @param answer - Stored answer subdocument
  * @param correctIndex - Canonical correct option index
  * @param currentStreak - Current streak count on the attempt
+ * @param explanation - Optional question explanation revealed post-answer
  * @returns Idempotent QuizAnswerResult
  */
 export function buildAlreadyAnsweredResult(
     answer: IAnswer,
     correctIndex: number,
-    currentStreak: number
+    currentStreak: number,
+    explanation?: string
 ): QuizAnswerResult {
     return {
         isCorrect: answer.isCorrect,
@@ -221,6 +250,7 @@ export function buildAlreadyAnsweredResult(
         speedBonusCoins: answer.speedBonusCoins ?? 0,
         streakBonusCoins: answer.streakBonusCoins ?? 0,
         alreadyAnswered: true,
+        ...(explanation ? { explanation } : {}),
     };
 }
 

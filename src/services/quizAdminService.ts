@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { QuizEventStatus, QuizTopicAdminDTO } from '@shared';
+import { QuizDifficulty, QuizEventStatus, QuizTopicAdminDTO } from '@shared';
+import { escapeRegex } from '../constants';
 import {
     QuizEvent,
     IQuizEvent,
@@ -29,6 +30,22 @@ export interface QuizEventStatsDTO {
     totalAttempts: number;
     avgCorrect: string;
     totalCoinsDistributed: number;
+}
+
+export interface ListQuizQuestionsFilter {
+    topicId?: string;
+    difficulty?: QuizDifficulty;
+    grade?: number;
+    search?: string;
+    page?: number;
+    limit?: number;
+}
+
+export interface PaginatedQuizQuestionsResult {
+    questions: IQuizQuestion[];
+    total: number;
+    page: number;
+    totalPages: number;
 }
 
 /**
@@ -147,6 +164,8 @@ export async function listQuizTopicsWithCounts(): Promise<QuizTopicAdminDTO[]> {
             colorAccent: raw.colorAccent,
             iconName: raw.iconName,
             isActive: raw.isActive,
+            subject: raw.subject,
+            minGrade: raw.minGrade,
             questionCount: countMap.get(t._id.toString()) ?? 0,
         };
     });
@@ -183,17 +202,53 @@ export async function updateQuizTopic(
 }
 
 /**
- * Lists quiz questions, optionally filtered by topic ID.
+ * Lists quiz questions with optional filtering (topic, difficulty, grade, search) and pagination.
  *
- * @param topicId - Optional topic ObjectId string filter
- * @returns Array of matching QuizQuestion documents
+ * @param params - Optional topicId string (legacy) or structured filter/pagination options
+ * @returns Paginated questions payload with total, page, and totalPages
  */
-export async function listQuizQuestions(topicId?: string): Promise<IQuizQuestion[]> {
-    const filter: { topic?: string } = {};
-    if (topicId) {
-        filter.topic = topicId;
+export async function listQuizQuestions(
+    params?: string | ListQuizQuestionsFilter
+): Promise<PaginatedQuizQuestionsResult> {
+    const options: ListQuizQuestionsFilter =
+        typeof params === 'string' ? { topicId: params } : (params ?? {});
+
+    const filter: Record<string, unknown> = {};
+    if (options.topicId) {
+        filter.topic = options.topicId;
     }
-    return QuizQuestion.find(filter).populate('topic', 'name colorAccent');
+    if (options.difficulty) {
+        filter.difficulty = options.difficulty;
+    }
+    if (options.grade !== undefined) {
+        filter.grade = options.grade;
+    }
+    if (options.search?.trim()) {
+        filter.question = {
+            $regex: escapeRegex(options.search.trim()),
+            $options: 'i',
+        };
+    }
+
+    const page = Math.max(1, Math.floor(options.page ?? 1));
+    const limit = Math.min(100, Math.max(1, Math.floor(options.limit ?? 25)));
+    const skip = (page - 1) * limit;
+
+    const [questions, total] = await Promise.all([
+        QuizQuestion.find(filter)
+            .populate('topic', 'name colorAccent')
+            .sort({ createdAt: -1, _id: -1 })
+            .skip(skip)
+            .limit(limit),
+        QuizQuestion.countDocuments(filter),
+    ]);
+
+    return {
+        questions,
+        total,
+        page,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
 }
 
 /**

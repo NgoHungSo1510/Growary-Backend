@@ -37,19 +37,70 @@ const EXPECTED_ENGLISH_SPECS = [
   },
 ] as const;
 
+const EXPECTED_SOCIAL_SPECS = [
+  {
+    name: 'Lịch Sử Việt Nam (Lớp 8–12)',
+    subject: 'history',
+    minGrade: 8,
+    allowedGrades: [8, 9, 10, 11, 12],
+  },
+  {
+    name: 'Lịch Sử Thế Giới Cận – Hiện Đại (Lớp 8–12)',
+    subject: 'history',
+    minGrade: 8,
+    allowedGrades: [8, 9, 10, 11, 12],
+  },
+  {
+    name: 'Địa Lý Tự Nhiên & Vùng Miền Việt Nam (Lớp 8–12)',
+    subject: 'geography',
+    minGrade: 8,
+    allowedGrades: [8, 9, 10, 11, 12],
+  },
+  {
+    name: 'Địa Lý Thế Giới & Kinh Tế – Xã Hội (Lớp 8–12)',
+    subject: 'geography',
+    minGrade: 8,
+    allowedGrades: [8, 9, 10, 11, 12],
+  },
+  {
+    name: 'GDCD & Pháp Luật Học Đường (Lớp 8–12)',
+    subject: 'civics',
+    minGrade: 8,
+    allowedGrades: [8, 9, 10, 11, 12],
+  },
+  {
+    name: 'Ngữ Văn: Tác Phẩm, Tác Giả & Nghệ Thuật (Lớp 8–12)',
+    subject: 'literature',
+    minGrade: 8,
+    allowedGrades: [8, 9, 10, 11, 12],
+  },
+  {
+    name: 'Tiếng Việt: Chính Tả, Thành Ngữ & Biện Pháp Tu Từ (Lớp 8–10)',
+    subject: 'literature',
+    minGrade: 8,
+    allowedGrades: [8, 9, 10],
+  },
+  {
+    name: 'Văn Hóa, Xã Hội & Công Dân Số (Lớp 8–12)',
+    subject: 'social',
+    minGrade: 8,
+    allowedGrades: [8, 9, 10, 11, 12],
+  },
+] as const;
+
 describe('Quiz Seed Questions Data Verification', () => {
-  it('contains exactly 12 curated topics', () => {
+  it('contains exactly 20 curated topics', () => {
     expect(QUIZ_SEED_TOPICS).toBeDefined();
     expect(Array.isArray(QUIZ_SEED_TOPICS)).toBe(true);
-    expect(QUIZ_SEED_TOPICS.length).toBe(12);
+    expect(QUIZ_SEED_TOPICS.length).toBe(20);
   });
 
-  it('contains at least 320 questions in total', () => {
+  it('contains at least 640 questions in total', () => {
     const totalQuestions = QUIZ_SEED_TOPICS.reduce(
       (sum: number, topic) => sum + topic.questions.length,
       0
     );
-    expect(totalQuestions).toBeGreaterThanOrEqual(320);
+    expect(totalQuestions).toBeGreaterThanOrEqual(640);
   });
 
   it('ensures each topic has at least 20 questions and balanced difficulty', () => {
@@ -88,6 +139,39 @@ describe('Quiz Seed Questions Data Verification', () => {
       const topicDist: Record<0 | 1 | 2 | 3, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
       for (const q of topic.questions) {
         expect(q.subject).toBe('english');
+        expect(q.grade).toBeDefined();
+        expect(spec.allowedGrades as readonly number[]).toContain(q.grade);
+        expect(typeof q.explanation).toBe('string');
+        const trimmedExp = (q.explanation ?? '').trim();
+        expect(trimmedExp.length).toBeGreaterThanOrEqual(10);
+        expect(trimmedExp.length).toBeLessThanOrEqual(500);
+        topicDist[q.correctIndex]++;
+      }
+
+      const minTopicShare = Math.floor(topic.questions.length * 0.15); // >= 6/40
+      expect(topicDist[0]).toBeGreaterThanOrEqual(minTopicShare);
+      expect(topicDist[1]).toBeGreaterThanOrEqual(minTopicShare);
+      expect(topicDist[2]).toBeGreaterThanOrEqual(minTopicShare);
+      expect(topicDist[3]).toBeGreaterThanOrEqual(minTopicShare);
+    }
+  });
+
+  it('validates all 8 Grade 8-12 Social Science topics, difficulty counts, grades, explanations, and answer balance', () => {
+    for (const spec of EXPECTED_SOCIAL_SPECS) {
+      const topic = QUIZ_SEED_TOPICS.find((t) => t.name === spec.name);
+      expect(topic).toBeDefined();
+      if (!topic) continue;
+
+      expect(topic.subject).toBe(spec.subject);
+      expect(topic.minGrade).toBe(spec.minGrade);
+      expect(topic.questions.length).toBe(40);
+      expect(topic.questions.filter((q) => q.difficulty === 'easy').length).toBeGreaterThanOrEqual(12);
+      expect(topic.questions.filter((q) => q.difficulty === 'medium').length).toBeGreaterThanOrEqual(14);
+      expect(topic.questions.filter((q) => q.difficulty === 'hard').length).toBeGreaterThanOrEqual(10);
+
+      const topicDist: Record<0 | 1 | 2 | 3, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
+      for (const q of topic.questions) {
+        expect(q.subject).toBe(spec.subject);
         expect(q.grade).toBeDefined();
         expect(spec.allowedGrades as readonly number[]).toContain(q.grade);
         expect(typeof q.explanation).toBe('string');
@@ -159,6 +243,9 @@ describe('Quiz Seed Questions Data Verification', () => {
           options: q.options,
           correctIndex: q.correctIndex,
           difficulty: q.difficulty,
+          ...(q.grade !== undefined ? { grade: q.grade } : {}),
+          ...(q.subject !== undefined ? { subject: q.subject } : {}),
+          ...(q.explanation !== undefined ? { explanation: q.explanation } : {}),
         });
 
         if (!parseResult.success) {
