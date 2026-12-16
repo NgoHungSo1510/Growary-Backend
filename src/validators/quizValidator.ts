@@ -83,7 +83,7 @@ export const createQuizEventSchema = z
         colorBg: z.string().regex(hexColorRegex, 'Màu nền phải là mã Hex #RRGGBB').optional().default('#1E293B'),
         colorIcon: z.string().regex(hexColorRegex, 'Màu icon phải là mã Hex #RRGGBB').optional().default('#38BDF8'),
         iconName: z.string().max(50, 'Icon name tối đa 50 ký tự').optional().default('quiz'),
-        status: z.enum(['upcoming', 'active', 'completed']).optional().default('upcoming'),
+        status: z.enum(['upcoming', 'active', 'paused', 'completed']).optional().default('upcoming'),
     })
     .refine((data) => data.endTime > data.startTime, {
         message: 'Thời gian kết thúc phải sau thời gian bắt đầu',
@@ -106,7 +106,7 @@ export const updateQuizEventSchema = z
         colorBg: z.string().regex(hexColorRegex, 'Màu nền phải là mã Hex #RRGGBB').optional(),
         colorIcon: z.string().regex(hexColorRegex, 'Màu icon phải là mã Hex #RRGGBB').optional(),
         iconName: z.string().max(50).optional(),
-        status: z.enum(['upcoming', 'active', 'completed']).optional(),
+        status: z.enum(['upcoming', 'active', 'paused', 'completed']).optional(),
     })
     .refine(
         (data) => {
@@ -120,6 +120,13 @@ export const updateQuizEventSchema = z
             path: ['endTime'],
         }
     );
+
+/**
+ * Zod validation schema for transitioning a quiz event status (Admin)
+ */
+export const updateQuizEventStatusSchema = z.object({
+    status: z.enum(['upcoming', 'active', 'paused', 'completed']),
+});
 
 /**
  * Zod validation schema for creating a quiz topic (Admin)

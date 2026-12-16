@@ -3,19 +3,29 @@ import {
     QuizDifficulty,
     QuizQuestionPublic,
     QuizSessionDTO,
+    QuizAnswerResult,
     QuizCompleteResult,
     QuizAttemptEndReason,
 } from '@shared';
 import {
+    QuizTopic,
     QuizQuestion,
+    QuizAttempt,
+    User,
+    IQuizTopic,
+    IQuizQuestion,
     IQuizEvent,
     IQuizAttempt,
 } from '../models';
+import type { IAnswer } from '../models/QuizAttempt';
+import { AppError } from '../middleware/errorHandler';
 import {
     QUIZ_ATTEMPT_TTL_SEC_PER_QUESTION,
     QUIZ_QUESTION_TIME_SEC,
 } from '../constants';
 import { summarizeAttempt } from '../utils/quizScoring';
+import { processLevelUp } from './levelService';
+import { notifyRewardReceived } from './rewardNotificationService';
 
 export interface QuizQuestionSessionSource {
     _id: mongoose.Types.ObjectId | string;
@@ -132,4 +142,246 @@ export function buildCompleteResult(
         endReason: (attempt.endReason as QuizAttemptEndReason) ?? 'finished',
         alreadyCompleted,
     };
+}
+
+/**
+ * Selects an eligible active topic and shuffles questions for a new quiz attempt.
+ *
+ * @param userId - Requesting user ID
+ * @param event - Active quiz event
+ * @returns Selected topic and shuffled questions array
+ */
+export async function pickTopicAndQuestionsForAttempt(
+    userId: string,
+    event: IQuizEvent
+): Promise<{ topic: IQuizTopic; selectedQuestions: IQuizQuestion[] }> {
+    const counts = (await QuizQuestion.aggregate([
+        { $group: { _id: '$topic', count: { $sum: 1 } } },
+    ])) as Array<{ _id: mongoose.Types.ObjectId; count: number }>;
+    const countMap = new Map<string, number>(counts.map((c) => [c._id.toString(), c.count]));
+
+    const allTopics = await QuizTopic.find({ isActive: true });
+    const eligibleTopics = allTopics.filter(
+        (t) => (countMap.get(t._id.toString()) ?? 0) >= event.questionsPerAttempt
+    );
+
+    if (eligibleTopics.length === 0) {
+        throw new AppError(
+            409,
+            'Sự kiện chưa đủ câu hỏi, vui lòng quay lại sau',
+            'QUIZ_NOT_ENOUGH_QUESTIONS'
+        );
+    }
+
+    const usedTopics = (await QuizAttempt.distinct('topic', {
+        user: userId,
+        quizEvent: event._id,
+    })) as mongoose.Types.ObjectId[];
+    let candidateTopics = eligibleTopics.filter(
+        (t) => !usedTopics.some((u) => u.toString() === t._id.toString())
+    );
+    if (candidateTopics.length === 0) {
+        candidateTopics = eligibleTopics;
+    }
+
+    const topic = candidateTopics[Math.floor(Math.random() * candidateTopics.length)];
+    const allQuestions = await QuizQuestion.find({ topic: topic._id });
+
+    // Fisher-Yates shuffle
+    const pool = [...allQuestions];
+    for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+
+    return {
+        topic,
+        selectedQuestions: pool.slice(0, event.questionsPerAttempt),
+    };
+}
+
+/**
+ * Formats an idempotent response when an answer has already been recorded.
+ *
+ * @param answer - Stored answer subdocument
+ * @param correctIndex - Canonical correct option index
+ * @param currentStreak - Current streak count on the attempt
+ * @returns Idempotent QuizAnswerResult
+ */
+export function buildAlreadyAnsweredResult(
+    answer: IAnswer,
+    correctIndex: number,
+    currentStreak: number
+): QuizAnswerResult {
+    return {
+        isCorrect: answer.isCorrect,
+        correctIndex,
+        isTimeout: answer.selectedIndex === -1,
+        streakCount: currentStreak,
+        speedBonusCoins: answer.speedBonusCoins ?? 0,
+        streakBonusCoins: answer.streakBonusCoins ?? 0,
+        alreadyAnswered: true,
+    };
+}
+
+/**
+ * Formats an idempotent completion response for an already-completed attempt.
+ *
+ * @param attempt - Completed QuizAttempt document
+ * @param questionsPerAttempt - Configured questions per attempt on the event
+ * @returns Idempotent QuizCompleteResult
+ */
+export function buildAlreadyCompletedResult(
+    attempt: IQuizAttempt,
+    questionsPerAttempt: number
+): QuizCompleteResult {
+    const isPerfect =
+        attempt.endReason === 'finished' &&
+        attempt.totalCorrect === attempt.answers.length &&
+        attempt.answers.length >= questionsPerAttempt;
+
+    return {
+        totalCorrect: attempt.totalCorrect,
+        totalQuestions: attempt.answers.length,
+        baseCoins: attempt.baseCoins,
+        speedBonusCoins: attempt.speedBonusCoins,
+        streakBonusCoins: attempt.streakBonusCoins,
+        coinsEarned: attempt.coinsEarned,
+        xpEarned: attempt.xpEarned,
+        maxStreak: attempt.maxStreak,
+        speedAnswerCount: attempt.speedAnswerCount,
+        score: attempt.score,
+        perfectBonus: isPerfect
+            ? { tickets: 1, message: 'HOÀN HẢO! Nhận thêm 1 Vé Gacha!' }
+            : null,
+        levelUps: [],
+        endReason: (attempt.endReason as QuizAttemptEndReason) ?? 'finished',
+        alreadyCompleted: true,
+    };
+}
+
+/**
+ * Credits earned coins, gacha tickets, XP, and level-up rewards to the user account.
+ *
+ * @param userId - Target user ID
+ * @param attemptId - Finalized attempt ID for notification reference
+ * @param totalQuestions - Total question count in the attempt
+ * @param summary - Attempt reward summary
+ * @returns Array of newly reached levels
+ */
+export async function grantAttemptRewards(
+    userId: string,
+    attemptId: string,
+    totalQuestions: number,
+    summary: ReturnType<typeof summarizeAttempt>
+): Promise<number[]> {
+    let levelUps: number[] = [];
+    const user = await User.findById(userId);
+    if (!user) {
+        return levelUps;
+    }
+
+    if (summary.coinsEarned > 0) user.coins += summary.coinsEarned;
+    if (summary.ticketsEarned > 0) user.gachaTickets += summary.ticketsEarned;
+    if (summary.xpEarned > 0) {
+        const levelRewards = await processLevelUp(user, summary.xpEarned);
+        levelUps = levelRewards.levelUps;
+    }
+    await user.save();
+
+    if (summary.coinsEarned > 0 || summary.xpEarned > 0 || summary.ticketsEarned > 0) {
+        await notifyRewardReceived({
+            userId,
+            title: summary.ticketsEarned > 0 ? '🏆 Hoàn hảo Quiz! +1 Vé Gacha' : '🧠 Hoàn thành Quiz',
+            message: `Đạt ${summary.totalCorrect}/${totalQuestions} câu: +${summary.coinsEarned} Xu, +${summary.xpEarned} XP${summary.ticketsEarned > 0 ? `, +${summary.ticketsEarned} Vé Gacha` : ''}.`,
+            relatedId: attemptId,
+        });
+    }
+
+    return levelUps;
+}
+
+/**
+ * Computes remaining attempt allowance and next recharge timestamp for a user in an event.
+ *
+ * @param userId - Requesting user ID
+ * @param event - Active QuizEvent document
+ * @param now - Current reference timestamp
+ * @returns Attempts remaining and ISO recharge timestamp if exhausted
+ */
+export async function computeAttemptAllowance(
+    userId: string,
+    event: IQuizEvent,
+    now: Date
+): Promise<{ attemptsLeft: number; nextRechargeAt: string | null }> {
+    const cooldownMs = event.attemptCooldownHours * 60 * 60 * 1000;
+    const since = new Date(now.getTime() - cooldownMs);
+    const recentAttempts = await QuizAttempt.find({
+        user: userId,
+        quizEvent: event._id,
+        startedAt: { $gte: since },
+        status: { $in: ['in_progress', 'completed'] },
+    }).sort({ startedAt: 1 });
+
+    const attemptsLeft = Math.max(0, event.maxAttemptsPerUser - recentAttempts.length);
+    const nextRechargeAt =
+        attemptsLeft === 0 && recentAttempts.length > 0
+            ? new Date(recentAttempts[0].startedAt.getTime() + cooldownMs).toISOString()
+            : null;
+
+    return { attemptsLeft, nextRechargeAt };
+}
+
+/**
+ * Creates a new in-progress QuizAttempt document, falling back to an existing raced
+ * attempt if the partial unique index triggers E11000.
+ *
+ * @param params - Attempt creation parameters
+ * @returns Newly created or raced QuizSessionDTO
+ */
+export async function createAttemptSessionWithRaceGuard(params: {
+    userId: string;
+    event: IQuizEvent;
+    topic: IQuizTopic;
+    selectedQuestions: IQuizQuestion[];
+    attemptNumber: number;
+    now: Date;
+}): Promise<QuizSessionDTO> {
+    const { userId, event, topic, selectedQuestions, attemptNumber, now } = params;
+    try {
+        const attempt = await QuizAttempt.create({
+            user: userId,
+            quizEvent: event._id,
+            topic: topic._id,
+            attemptNumber,
+            startedAt: now,
+            lastAnsweredAt: null,
+            speedBonusDisabledIndex: null,
+            answers: selectedQuestions.map((q) => ({
+                questionId: q._id,
+                selectedIndex: -1,
+                isCorrect: false,
+                timeSpent: 0,
+                answeredAt: null,
+                speedBonusCoins: 0,
+                streakBonusCoins: 0,
+                isSpeedAnswer: false,
+            })),
+            status: 'in_progress',
+        });
+        return buildSessionDTO(attempt, event, false, selectedQuestions, topic);
+    } catch (err: unknown) {
+        const mongoErr = err as { code?: number };
+        if (mongoErr && mongoErr.code === 11000) {
+            const raced = await QuizAttempt.findOne({
+                user: userId,
+                quizEvent: event._id,
+                status: 'in_progress',
+            }).populate('topic');
+            if (raced) {
+                return buildSessionDTO(raced, event, true);
+            }
+        }
+        throw err;
+    }
 }

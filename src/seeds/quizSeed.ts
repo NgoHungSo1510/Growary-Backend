@@ -3,11 +3,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import { connectDB } from '../config/database';
-import { QuizTopic } from '../models/QuizTopic';
-import { QuizQuestion } from '../models/QuizQuestion';
-import { QuizEvent } from '../models/QuizEvent';
-import { QuizAttempt } from '../models/QuizAttempt';
-import { User } from '../models/User';
+import { QuizTopic, QuizQuestion, QuizEvent, QuizAttempt, User } from '../models';
 import { QUIZ_SEED_TOPICS } from './data/quizQuestions';
 
 export interface QuizSeedReport {
@@ -21,44 +17,46 @@ export interface QuizSeedReport {
 }
 
 /**
- * Idempotent quiz seeder that safely upserts curated topics, questions, lifecycle events,
- * and demo attempts. NEVER calls deleteMany on any collection.
+ * Idempotently seeds only quiz topics and questions using $setOnInsert so existing
+ * admin edits (including topic isActive flags) are never overwritten.
+ *
+ * @returns Counts of topics and questions created
  */
-export async function seedQuiz(): Promise<QuizSeedReport> {
-  const report: QuizSeedReport = {
+export async function seedQuizQuestionBank(): Promise<
+  Pick<QuizSeedReport, 'topicsCreated' | 'topicsUpdated' | 'questionsCreated' | 'questionsUpdated'>
+> {
+  const report = {
     topicsCreated: 0,
     topicsUpdated: 0,
     questionsCreated: 0,
     questionsUpdated: 0,
-    eventsUpserted: 0,
-    attemptsUpserted: 0,
-    activeEventReady: false,
   };
 
-  // 1. Seed Topics & Questions
   for (const topicData of QUIZ_SEED_TOPICS) {
     const { questions, ...topicFields } = topicData;
 
     const existingTopic = await QuizTopic.findOne({ name: topicFields.name });
-    const isNewTopic = !existingTopic;
-
-    const topicDoc = await QuizTopic.findOneAndUpdate(
-      { name: topicFields.name },
-      {
-        $set: {
-          description: topicFields.description,
-          colorAccent: topicFields.colorAccent,
-          iconName: topicFields.iconName,
-          isActive: true,
+    const topicDoc =
+      existingTopic ??
+      (await QuizTopic.findOneAndUpdate(
+        { name: topicFields.name },
+        {
+          $setOnInsert: {
+            name: topicFields.name,
+            description: topicFields.description,
+            colorAccent: topicFields.colorAccent,
+            iconName: topicFields.iconName,
+            isActive: true,
+          },
         },
-      },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
-    );
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      ));
 
-    if (isNewTopic) {
+    if (!existingTopic) {
       report.topicsCreated++;
-    } else {
-      report.topicsUpdated++;
+    }
+    if (!topicDoc) {
+      continue;
     }
 
     for (const q of questions) {
@@ -66,29 +64,45 @@ export async function seedQuiz(): Promise<QuizSeedReport> {
         topic: topicDoc._id,
         question: q.question,
       });
-      const isNewQuestion = !existingQuestion;
 
-      await QuizQuestion.findOneAndUpdate(
-        { topic: topicDoc._id, question: q.question },
-        {
-          $set: {
-            options: q.options,
-            correctIndex: q.correctIndex,
-            difficulty: q.difficulty,
+      if (!existingQuestion) {
+        await QuizQuestion.findOneAndUpdate(
+          { topic: topicDoc._id, question: q.question },
+          {
+            $setOnInsert: {
+              topic: topicDoc._id,
+              question: q.question,
+              options: q.options,
+              correctIndex: q.correctIndex,
+              difficulty: q.difficulty,
+            },
           },
-        },
-        { upsert: true, new: true, setDefaultsOnInsert: true }
-      );
-
-      if (isNewQuestion) {
+          { upsert: true, new: true, setDefaultsOnInsert: true }
+        );
         report.questionsCreated++;
-      } else {
-        report.questionsUpdated++;
       }
     }
   }
 
-  // 2. Seed Multi-lifecycle Quiz Events
+  return report;
+}
+
+/**
+ * Seeds sample multi-lifecycle QuizEvents and demo attempts via CLI only.
+ * Uses $setOnInsert so an existing event's status (such as 'paused' or 'completed')
+ * is never overwritten.
+ *
+ * @returns Event and demo attempt seeding counts
+ */
+export async function seedQuizSampleEvents(): Promise<
+  Pick<QuizSeedReport, 'eventsUpserted' | 'attemptsUpserted' | 'activeEventReady'>
+> {
+  const report = {
+    eventsUpserted: 0,
+    attemptsUpserted: 0,
+    activeEventReady: false,
+  };
+
   const now = new Date();
   const nextMonth = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
   const pastStart = new Date(now.getTime() - 35 * 24 * 60 * 60 * 1000);
@@ -146,7 +160,7 @@ export async function seedQuiz(): Promise<QuizSeedReport> {
   for (const ev of eventSpecs) {
     const eventDoc = await QuizEvent.findOneAndUpdate(
       { title: ev.title },
-      { $set: ev },
+      { $setOnInsert: ev },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
     createdEvents[ev.status] = eventDoc;
@@ -154,7 +168,6 @@ export async function seedQuiz(): Promise<QuizSeedReport> {
   }
   report.activeEventReady = Boolean(createdEvents['active']);
 
-  // 3. Seed Demo Quiz Attempts for Leaderboard & Admin Stats
   const users = await User.find({ role: { $in: ['user', 'admin'] } }).limit(4);
   const sampleTopic = await QuizTopic.findOne({ isActive: true });
   const sampleQuestions = await QuizQuestion.find({ topic: sampleTopic?._id }).limit(5);
@@ -166,7 +179,7 @@ export async function seedQuiz(): Promise<QuizSeedReport> {
       for (let i = 0; i < users.length; i++) {
         const u = users[i];
         const attemptNum = 1;
-        const correctCount = Math.max(1, 5 - i); // 5, 4, 3, 2 correct answers
+        const correctCount = Math.max(1, 5 - i);
         const baseCoins = correctCount * ev.rewardPerCorrect;
         const streakBonus = correctCount >= 4 ? 30 : 10;
         const totalScore = baseCoins * 10 + (correctCount === 5 ? 100 : 0);
@@ -185,8 +198,11 @@ export async function seedQuiz(): Promise<QuizSeedReport> {
         await QuizAttempt.findOneAndUpdate(
           { user: u._id, quizEvent: ev._id, attemptNumber: attemptNum },
           {
-            $set: {
+            $setOnInsert: {
+              user: u._id,
+              quizEvent: ev._id,
               topic: sampleTopic._id,
+              attemptNumber: attemptNum,
               status: 'completed',
               endReason: 'finished',
               answers,
@@ -214,6 +230,20 @@ export async function seedQuiz(): Promise<QuizSeedReport> {
   }
 
   return report;
+}
+
+/**
+ * Full CLI quiz seeder combining question bank and sample lifecycle events.
+ *
+ * @returns Combined QuizSeedReport
+ */
+export async function seedQuiz(): Promise<QuizSeedReport> {
+  const bankReport = await seedQuizQuestionBank();
+  const eventReport = await seedQuizSampleEvents();
+  return {
+    ...bankReport,
+    ...eventReport,
+  };
 }
 
 if (require.main === module) {

@@ -3,6 +3,7 @@ import { validate } from '../../middleware/validate';
 import {
     createQuizEventSchema,
     updateQuizEventSchema,
+    updateQuizEventStatusSchema,
     createQuizTopicSchema,
     updateQuizTopicSchema,
     createQuizQuestionSchema,
@@ -16,6 +17,7 @@ const router = Router();
 router.get('/quiz/events', quizAdminController.getEvents);
 router.post('/quiz/events', validate(createQuizEventSchema), quizAdminController.createEvent);
 router.put('/quiz/events/:id', validate(updateQuizEventSchema), quizAdminController.updateEvent);
+router.patch('/quiz/events/:id/status', validate(updateQuizEventStatusSchema), quizAdminController.updateEventStatus);
 router.delete('/quiz/events/:id', quizAdminController.deleteEvent);
 
 // ==================== QUIZ TOPIC MANAGEMENT ====================

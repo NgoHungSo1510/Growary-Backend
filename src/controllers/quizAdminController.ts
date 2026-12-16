@@ -1,4 +1,5 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
+import { AuthRequest } from '../middleware/auth';
 import * as quizAdminService from '../services/quizAdminService';
 
 /**
@@ -6,7 +7,7 @@ import * as quizAdminService from '../services/quizAdminService';
  * Lists all quiz events
  */
 export const getEvents = async (
-    _req: Request,
+    _req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -23,7 +24,7 @@ export const getEvents = async (
  * Creates a new quiz event
  */
 export const createEvent = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -40,12 +41,33 @@ export const createEvent = async (
  * Updates an existing quiz event
  */
 export const updateEvent = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
     try {
-        const event = await quizAdminService.updateQuizEvent(req.params.id, req.body);
+        const event = await quizAdminService.updateQuizEvent(req.params.id, req.body, req.userId);
+        res.json({ event });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * PATCH /admin/quiz/events/:id/status
+ * Transitions a quiz event status (active <-> paused <-> completed)
+ */
+export const updateEventStatus = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const event = await quizAdminService.updateQuizEventStatus(
+            req.params.id,
+            req.body.status,
+            req.userId
+        );
         res.json({ event });
     } catch (error) {
         next(error);
@@ -57,7 +79,7 @@ export const updateEvent = async (
  * Deletes a quiz event
  */
 export const deleteEvent = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -74,7 +96,7 @@ export const deleteEvent = async (
  * Lists quiz topics with question counts
  */
 export const getTopics = async (
-    _req: Request,
+    _req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -91,7 +113,7 @@ export const getTopics = async (
  * Creates a new quiz topic
  */
 export const createTopic = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -108,7 +130,7 @@ export const createTopic = async (
  * Updates a quiz topic
  */
 export const updateTopic = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -125,7 +147,7 @@ export const updateTopic = async (
  * Lists quiz questions, optionally filtered by topic
  */
 export const getQuestions = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -143,7 +165,7 @@ export const getQuestions = async (
  * Creates a new quiz question
  */
 export const createQuestion = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -160,7 +182,7 @@ export const createQuestion = async (
  * Updates a quiz question
  */
 export const updateQuestion = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -177,7 +199,7 @@ export const updateQuestion = async (
  * Deletes a quiz question
  */
 export const deleteQuestion = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -194,7 +216,7 @@ export const deleteQuestion = async (
  * Computes event statistics
  */
 export const getEventStats = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {

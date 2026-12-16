@@ -1,0 +1,158 @@
+import mongoose from 'mongoose';
+import { QuizEventDTO, QuizEventStatus } from '@shared';
+import { QuizEvent, IQuizEvent } from '../models';
+import { AppError } from '../middleware/errorHandler';
+
+/**
+ * Synchronizes time-based QuizEvent lifecycle transitions without touching paused events.
+ * Transitions active events past endTime to completed, and activates at most one eligible
+ * upcoming event only if no other active event currently exists.
+ *
+ * @param now - Reference timestamp used to evaluate event windows
+ * @returns Resolves when status synchronization is complete
+ */
+export async function syncQuizEventStatuses(now: Date = new Date()): Promise<void> {
+    await QuizEvent.updateMany(
+        { status: 'active', endTime: { $lte: now } },
+        { $set: { status: 'completed' } }
+    );
+
+    const existingActive = await QuizEvent.findOne({ status: 'active' });
+    if (existingActive) {
+        return;
+    }
+
+    await QuizEvent.findOneAndUpdate(
+        {
+            status: 'upcoming',
+            startTime: { $lte: now },
+            endTime: { $gt: now },
+        },
+        { $set: { status: 'active' } },
+        { sort: { startTime: -1 }, new: true }
+    );
+}
+
+/**
+ * Retrieves the currently active QuizEvent within its valid time window after syncing statuses.
+ * Never activates or returns events whose status is 'paused'.
+ *
+ * @param now - Reference timestamp for active window validation
+ * @returns The active QuizEvent document or null if none is active
+ */
+export async function getActiveQuizEvent(now: Date = new Date()): Promise<IQuizEvent | null> {
+    await syncQuizEventStatuses(now);
+    return QuizEvent.findOne(
+        {
+            status: 'active',
+            startTime: { $lte: now },
+            endTime: { $gt: now },
+        },
+        null,
+        { sort: { startTime: -1 } }
+    );
+}
+
+/**
+ * Ensures no other QuizEvent is currently active before creating or activating an event.
+ * Syncs statuses first so expired active events naturally transition to completed.
+ *
+ * @param excludeEventId - Optional event ID to exclude from the conflict check
+ * @param now - Reference timestamp for status synchronization
+ * @returns Resolves if no conflict exists; throws HTTP 409 AppError otherwise
+ */
+export async function ensureNoOtherActiveQuizEvent(
+    excludeEventId?: string,
+    now: Date = new Date()
+): Promise<void> {
+    await syncQuizEventStatuses(now);
+
+    const filter: Record<string, unknown> = { status: 'active' };
+    if (excludeEventId) {
+        filter._id = { $ne: new mongoose.Types.ObjectId(excludeEventId) };
+    }
+
+    const conflict = await QuizEvent.findOne(filter);
+    if (conflict) {
+        throw new AppError(
+            409,
+            'Đang có cuộc thi Quiz khác đang hoạt động. Vui lòng tạm dừng hoặc kết thúc cuộc thi hiện tại trước khi kích hoạt cuộc thi mới.',
+            'QUIZ_ACTIVE_EVENT_CONFLICT'
+        );
+    }
+}
+
+/**
+ * Transitions a QuizEvent to a target status with pause metadata tracking and single-active guard.
+ *
+ * @param eventId - Target QuizEvent ID
+ * @param nextStatus - Desired target status ('upcoming' | 'active' | 'paused' | 'completed')
+ * @param adminUserId - Optional ID of the admin performing the transition
+ * @param now - Reference timestamp for pause metadata and lifecycle checks
+ * @returns Updated QuizEvent document
+ */
+export async function setQuizEventStatus(
+    eventId: string,
+    nextStatus: QuizEventStatus,
+    adminUserId?: string,
+    now: Date = new Date()
+): Promise<IQuizEvent> {
+    const existing = await QuizEvent.findById(eventId);
+    if (!existing) {
+        throw new AppError(404, 'Không tìm thấy sự kiện', 'QUIZ_NOT_FOUND');
+    }
+
+    if (nextStatus === 'active') {
+        await ensureNoOtherActiveQuizEvent(eventId, now);
+    }
+
+    const setFields: Record<string, unknown> = { status: nextStatus };
+    if (nextStatus === 'paused') {
+        setFields.pausedAt = now;
+        setFields.pausedBy = adminUserId ? new mongoose.Types.ObjectId(adminUserId) : null;
+    } else {
+        setFields.pausedAt = null;
+        setFields.pausedBy = null;
+    }
+
+    const updated = await QuizEvent.findByIdAndUpdate(
+        eventId,
+        { $set: setFields },
+        { new: true }
+    );
+    if (!updated) {
+        throw new AppError(404, 'Không tìm thấy sự kiện', 'QUIZ_NOT_FOUND');
+    }
+
+    return updated;
+}
+
+/**
+ * Maps a QuizEvent Mongoose document into a public QuizEventDTO.
+ *
+ * @param event - QuizEvent document
+ * @returns Serialized QuizEventDTO
+ */
+export function toQuizEventDTO(event: IQuizEvent): QuizEventDTO {
+    return {
+        _id: event._id.toString(),
+        title: event.title,
+        description: event.description,
+        startTime: event.startTime.toISOString(),
+        endTime: event.endTime.toISOString(),
+        status: event.status,
+        colorBg: event.colorBg,
+        colorIcon: event.colorIcon,
+        iconName: event.iconName,
+        rewardPerCorrect: event.rewardPerCorrect,
+        maxAttemptsPerUser: event.maxAttemptsPerUser,
+        attemptCooldownHours: event.attemptCooldownHours,
+        questionsPerAttempt: event.questionsPerAttempt,
+        isWeekly: event.isWeekly,
+        weekStart: event.weekStart,
+        weekEnd: event.weekEnd,
+        isDistributed: event.isDistributed,
+        distributedAt: event.distributedAt ? event.distributedAt.toISOString() : null,
+        pausedAt: event.pausedAt ? event.pausedAt.toISOString() : null,
+    };
+}

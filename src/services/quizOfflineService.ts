@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import mongoose from 'mongoose';
 import { QuizEvent, QuizTopic, QuizQuestion, QuizAttempt, User } from '../models';
 import {
     OfflineQuizPackResponse,
@@ -6,12 +7,12 @@ import {
     OfflineQuizQuestionItem,
     OfflineQuizAttemptSyncPayload,
     QuizTopicDTO,
-    QuizEventDTO,
 } from '../shared/quiz';
 import { QUIZ_QUESTION_TIME_SEC } from '../constants';
 import { scoreAnswer, summarizeAttempt, ScoredAnswer } from '../utils/quizScoring';
 import { processLevelUp } from './levelService';
 import * as seasonPassHooks from './seasonPassHooks';
+import { getActiveQuizEvent, toQuizEventDTO } from './quizEventLifecycleService';
 
 export interface QuizCompleteResult {
     attemptId: string;
@@ -25,18 +26,26 @@ export interface QuizCompleteResult {
     streakMax: number;
 }
 
+interface SampledQuestionDoc {
+    _id: mongoose.Types.ObjectId;
+    question: string;
+    options: string[];
+    correctIndex: number;
+}
+
 /**
  * Generates an offline quiz bundle with SHA-256 hashed answers for local validation.
+ * Uses MongoDB $sample to pick random questions per topic and respects paused/expired events.
+ *
+ * @param _userId - Requesting user ID
+ * @param now - Reference timestamp for active event validation
+ * @returns OfflineQuizPackResponse payload
  */
 export async function getOfflineQuizPackForUser(
     _userId: string,
     now: Date = new Date()
 ): Promise<OfflineQuizPackResponse> {
-    const activeEvent = await QuizEvent.findOne({
-        status: 'active',
-        startTime: { $lte: now },
-        endTime: { $gte: now },
-    });
+    const activeEvent = await getActiveQuizEvent(now);
 
     if (!activeEvent) {
         return {
@@ -50,11 +59,13 @@ export async function getOfflineQuizPackForUser(
 
     const topics = await QuizTopic.find({ isActive: true }).limit(3);
     const bundles: OfflineQuizTopicBundle[] = [];
+    const sampleSize = activeEvent.questionsPerAttempt || 5;
 
     for (const topic of topics) {
-        const questions = await QuizQuestion.find({
-            topic: topic._id,
-        }).limit(activeEvent.questionsPerAttempt || 5);
+        const questions = (await QuizQuestion.aggregate([
+            { $match: { topic: topic._id } },
+            { $sample: { size: sampleSize } },
+        ])) as SampledQuestionDoc[];
 
         const mappedQuestions: OfflineQuizQuestionItem[] = questions.map((q) => {
             const hash = crypto
@@ -85,21 +96,7 @@ export async function getOfflineQuizPackForUser(
 
     return {
         hasActiveEvent: true,
-        event: {
-            _id: activeEvent._id.toString(),
-            title: activeEvent.title,
-            description: activeEvent.description,
-            startTime: activeEvent.startTime.toISOString(),
-            endTime: activeEvent.endTime.toISOString(),
-            status: activeEvent.status,
-            colorBg: activeEvent.colorBg,
-            colorIcon: activeEvent.colorIcon,
-            iconName: activeEvent.iconName,
-            rewardPerCorrect: activeEvent.rewardPerCorrect,
-            maxAttemptsPerUser: activeEvent.maxAttemptsPerUser,
-            attemptCooldownHours: activeEvent.attemptCooldownHours,
-            questionsPerAttempt: activeEvent.questionsPerAttempt,
-        } as QuizEventDTO,
+        event: toQuizEventDTO(activeEvent),
         questionTimeSec: QUIZ_QUESTION_TIME_SEC,
         bundles,
         generatedAt: now.toISOString(),
@@ -107,7 +104,13 @@ export async function getOfflineQuizPackForUser(
 }
 
 /**
- * Rescores and settles an offline quiz attempt against canonical DB questions.
+ * Rescores and settles an offline quiz attempt against canonical DB questions,
+ * creating a schema-compliant QuizAttempt document and crediting rewards.
+ *
+ * @param userId - Requesting user ID
+ * @param payload - Synced offline quiz attempt payload
+ * @param now - Reference timestamp for settlement
+ * @returns Settled attempt summary
  */
 export async function settleOfflineQuizAttempt(
     userId: string,
@@ -115,15 +118,27 @@ export async function settleOfflineQuizAttempt(
     now: Date = new Date()
 ): Promise<QuizCompleteResult> {
     const user = await User.findById(userId);
-    const event = await QuizEvent.findOne({ _id: payload.eventId });
+    const event = await QuizEvent.findById(payload.eventId);
+    const rewardPerCorrect = event?.rewardPerCorrect ?? 50;
 
     const questionIds = payload.answers.map((a) => a.questionId);
     const dbQuestions = await QuizQuestion.find({ _id: { $in: questionIds } });
     const questionMap = new Map(dbQuestions.map((q) => [q._id.toString(), q]));
 
+    const completedAtDate = new Date(payload.completedAt);
     let currentStreak = 0;
     let maxStreak = 0;
     const scoredAnswers: ScoredAnswer[] = [];
+    const attemptAnswers: Array<{
+        questionId: string;
+        selectedIndex: number;
+        isCorrect: boolean;
+        timeSpent: number;
+        answeredAt: Date;
+        speedBonusCoins: number;
+        streakBonusCoins: number;
+        isSpeedAnswer: boolean;
+    }> = [];
 
     for (const ans of payload.answers) {
         const q = questionMap.get(ans.questionId);
@@ -132,7 +147,7 @@ export async function settleOfflineQuizAttempt(
             isCorrect,
             effectiveTimeSec: ans.timeSpent,
             previousStreak: currentStreak,
-            rewardPerCorrect: event?.rewardPerCorrect ?? 10,
+            rewardPerCorrect,
             speedBonusAllowed: true,
         });
         currentStreak = scored.streakCount;
@@ -141,7 +156,17 @@ export async function settleOfflineQuizAttempt(
         }
         scoredAnswers.push({
             isCorrect,
-            answeredAt: new Date(payload.completedAt),
+            answeredAt: completedAtDate,
+            speedBonusCoins: scored.speedBonusCoins,
+            streakBonusCoins: scored.streakBonusCoins,
+            isSpeedAnswer: scored.isSpeedAnswer,
+        });
+        attemptAnswers.push({
+            questionId: ans.questionId,
+            selectedIndex: ans.selectedIndex,
+            isCorrect,
+            timeSpent: ans.timeSpent,
+            answeredAt: completedAtDate,
             speedBonusCoins: scored.speedBonusCoins,
             streakBonusCoins: scored.streakBonusCoins,
             isSpeedAnswer: scored.isSpeedAnswer,
@@ -150,46 +175,47 @@ export async function settleOfflineQuizAttempt(
 
     const summary = summarizeAttempt({
         answers: scoredAnswers,
-        rewardPerCorrect: event?.rewardPerCorrect ?? 10,
+        rewardPerCorrect,
         questionsPerAttempt: event?.questionsPerAttempt ?? payload.answers.length,
         maxStreak,
         endReason: 'finished',
     });
 
-    const totalTimeSec = Math.max(
-        0,
-        Math.round(
-            (new Date(payload.completedAt).getTime() - new Date(payload.startedAt).getTime()) /
-                1000
-        )
-    );
+    const existingAttemptsCount = await QuizAttempt.countDocuments({
+        user: userId,
+        quizEvent: payload.eventId,
+    });
 
     const attempt = await QuizAttempt.create({
-        userId,
-        eventId: payload.eventId,
-        topicId: payload.topicId,
+        user: userId,
+        quizEvent: payload.eventId,
+        topic: payload.topicId,
+        attemptNumber: existingAttemptsCount + 1,
         startedAt: new Date(payload.startedAt),
-        completedAt: new Date(payload.completedAt),
+        completedAt: completedAtDate,
         status: 'completed',
-        answers: scoredAnswers,
-        totalQuestions: summary.totalQuestions,
-        correctAnswers: summary.totalCorrect,
-        totalTimeSpentSec: totalTimeSec,
-        score: summary.score,
+        endReason: 'finished',
+        answers: attemptAnswers,
+        answeredCount: payload.answers.length,
+        currentStreak,
+        maxStreak,
+        totalCorrect: summary.totalCorrect,
+        baseCoins: summary.baseCoins,
+        speedBonusCoins: summary.speedBonusCoins,
+        streakBonusCoins: summary.streakBonusCoins,
         coinsEarned: summary.coinsEarned,
         xpEarned: summary.xpEarned,
         ticketsEarned: summary.ticketsEarned,
-        isPerfect: summary.isPerfect,
-        streakMax: maxStreak,
-        endReason: 'finished',
+        score: summary.score,
+        speedAnswerCount: summary.speedAnswerCount,
     });
 
     if (user) {
         user.coins = (user.coins || 0) + summary.coinsEarned;
-        user.currentPoints = (user.currentPoints || 0) + summary.xpEarned;
-        user.totalPointsEarned = (user.totalPointsEarned || 0) + summary.xpEarned;
         user.gachaTickets = (user.gachaTickets || 0) + summary.ticketsEarned;
-        await processLevelUp(user, summary.xpEarned);
+        if (summary.xpEarned > 0) {
+            await processLevelUp(user, summary.xpEarned);
+        }
         await user.save();
     }
 

@@ -1,5 +1,6 @@
+import mongoose from 'mongoose';
 import { z } from 'zod';
-import { QuizTopicAdminDTO } from '@shared';
+import { QuizEventStatus, QuizTopicAdminDTO } from '@shared';
 import {
     QuizEvent,
     IQuizEvent,
@@ -18,6 +19,10 @@ import {
     createQuizQuestionSchema,
     updateQuizQuestionSchema,
 } from '../validators/quizValidator';
+import {
+    ensureNoOtherActiveQuizEvent,
+    setQuizEventStatus,
+} from './quizEventLifecycleService';
 
 export interface QuizEventStatsDTO {
     totalPlayers: number;
@@ -28,33 +33,55 @@ export interface QuizEventStatsDTO {
 
 /**
  * Lists all quiz events sorted by creation date descending.
+ *
+ * @returns Array of all QuizEvent documents
  */
 export async function listQuizEvents(): Promise<IQuizEvent[]> {
     return QuizEvent.find().sort({ createdAt: -1 });
 }
 
 /**
- * Creates a new quiz event.
+ * Creates a new quiz event, guarding against activating a second concurrent active event.
  *
  * @param input - Validated quiz event creation data
+ * @returns Created QuizEvent document
  */
 export async function createQuizEvent(
     input: z.infer<typeof createQuizEventSchema>
 ): Promise<IQuizEvent> {
+    if (input.status === 'active') {
+        await ensureNoOtherActiveQuizEvent();
+    }
     return QuizEvent.create(input);
 }
 
 /**
- * Updates an existing quiz event by ID.
+ * Updates an existing quiz event by ID, enforcing the single-active guard on status changes.
  *
  * @param id - Quiz event ID
  * @param input - Validated update fields
+ * @param adminUserId - Optional admin user ID performing the update
+ * @returns Updated QuizEvent document
  */
 export async function updateQuizEvent(
     id: string,
-    input: z.infer<typeof updateQuizEventSchema>
+    input: z.infer<typeof updateQuizEventSchema>,
+    adminUserId?: string
 ): Promise<IQuizEvent> {
-    const event = await QuizEvent.findByIdAndUpdate(id, input, { new: true });
+    if (input.status === 'active') {
+        await ensureNoOtherActiveQuizEvent(id);
+    }
+
+    const updatePayload: Record<string, unknown> = { ...input };
+    if (input.status === 'paused') {
+        updatePayload.pausedAt = new Date();
+        updatePayload.pausedBy = adminUserId ? new mongoose.Types.ObjectId(adminUserId) : null;
+    } else if (input.status !== undefined) {
+        updatePayload.pausedAt = null;
+        updatePayload.pausedBy = null;
+    }
+
+    const event = await QuizEvent.findByIdAndUpdate(id, updatePayload, { new: true });
     if (!event) {
         throw new AppError(404, 'Không tìm thấy sự kiện', 'QUIZ_NOT_FOUND');
     }
@@ -62,9 +89,26 @@ export async function updateQuizEvent(
 }
 
 /**
+ * Transitions a quiz event's status with pause metadata and single-active conflict check.
+ *
+ * @param id - Quiz event ID
+ * @param status - Target lifecycle status
+ * @param adminUserId - Optional admin user ID performing the transition
+ * @returns Updated QuizEvent document
+ */
+export async function updateQuizEventStatus(
+    id: string,
+    status: QuizEventStatus,
+    adminUserId?: string
+): Promise<IQuizEvent> {
+    return setQuizEventStatus(id, status, adminUserId);
+}
+
+/**
  * Deletes a quiz event by ID.
  *
  * @param id - Quiz event ID
+ * @returns Resolves when deletion succeeds
  */
 export async function deleteQuizEvent(id: string): Promise<void> {
     const event = await QuizEvent.findByIdAndDelete(id);
@@ -75,7 +119,8 @@ export async function deleteQuizEvent(id: string): Promise<void> {
 
 /**
  * Lists all quiz topics with their corresponding question count using a single aggregation.
- * Fixes Bug B4 (N+1 queries).
+ *
+ * @returns Array of topics with question counts
  */
 export async function listQuizTopicsWithCounts(): Promise<QuizTopicAdminDTO[]> {
     const topics = await QuizTopic.find().sort({ name: 1 });
@@ -111,6 +156,7 @@ export async function listQuizTopicsWithCounts(): Promise<QuizTopicAdminDTO[]> {
  * Creates a new quiz topic.
  *
  * @param input - Validated topic creation data
+ * @returns Created QuizTopic document
  */
 export async function createQuizTopic(
     input: z.infer<typeof createQuizTopicSchema>
@@ -123,6 +169,7 @@ export async function createQuizTopic(
  *
  * @param id - Quiz topic ID
  * @param input - Validated update fields
+ * @returns Updated QuizTopic document
  */
 export async function updateQuizTopic(
     id: string,
@@ -139,6 +186,7 @@ export async function updateQuizTopic(
  * Lists quiz questions, optionally filtered by topic ID.
  *
  * @param topicId - Optional topic ObjectId string filter
+ * @returns Array of matching QuizQuestion documents
  */
 export async function listQuizQuestions(topicId?: string): Promise<IQuizQuestion[]> {
     const filter: { topic?: string } = {};
@@ -152,6 +200,7 @@ export async function listQuizQuestions(topicId?: string): Promise<IQuizQuestion
  * Creates a new quiz question.
  *
  * @param input - Validated question creation data
+ * @returns Created QuizQuestion document
  */
 export async function createQuizQuestion(
     input: z.infer<typeof createQuizQuestionSchema>
@@ -164,6 +213,7 @@ export async function createQuizQuestion(
  *
  * @param id - Quiz question ID
  * @param input - Validated update fields
+ * @returns Updated QuizQuestion document
  */
 export async function updateQuizQuestion(
     id: string,
@@ -180,6 +230,7 @@ export async function updateQuizQuestion(
  * Deletes a quiz question by ID.
  *
  * @param id - Quiz question ID
+ * @returns Resolves when deletion succeeds
  */
 export async function deleteQuizQuestion(id: string): Promise<void> {
     const question = await QuizQuestion.findByIdAndDelete(id);
@@ -189,9 +240,10 @@ export async function deleteQuizQuestion(id: string): Promise<void> {
 }
 
 /**
- * Computes aggregated statistics for a completed quiz event.
+ * Computes aggregated statistics for a quiz event.
  *
  * @param eventId - Quiz event ID
+ * @returns Aggregated player, attempt, accuracy, and coin totals
  */
 export async function getQuizEventStats(eventId: string): Promise<QuizEventStatsDTO> {
     const attempts = await QuizAttempt.find({ quizEvent: eventId, status: 'completed' });
