@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { QuizDifficulty } from '@shared';
 import { AuthRequest } from '../middleware/auth';
 import * as quizAdminService from '../services/quizAdminService';
+import * as quizWeeklyService from '../services/quizWeeklyService';
 
 /**
  * GET /admin/quiz/events
@@ -252,6 +253,78 @@ export const getEventStats = async (
     try {
         const stats = await quizAdminService.getQuizEventStats(req.params.id);
         res.json(stats);
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * GET /admin/quiz/weekly-config
+ * Reads the weekly quiz auto-rotation configuration
+ */
+export const getWeeklyConfig = async (
+    _req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const config = await quizWeeklyService.getQuizWeeklyAutoConfig();
+        res.json({ config });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * PUT /admin/quiz/weekly-config
+ * Updates the weekly quiz auto-rotation configuration
+ */
+export const updateWeeklyConfig = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const config = await quizWeeklyService.updateQuizWeeklyAutoConfig(req.body);
+        res.json({ config });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * POST /admin/quiz/events/create-weekly
+ * Manually creates the current week's quiz contest with Top 1-2-3 rewards
+ */
+export const createWeeklyEvent = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const event = await quizWeeklyService.createWeeklyQuizEventForCurrentWeek(
+            new Date(),
+            true,
+            req.body
+        );
+        res.status(201).json({ event });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * POST /admin/quiz/events/:id/distribute-rewards
+ * Manually triggers idempotent Top 1-2-3 reward distribution for a quiz event
+ */
+export const distributeWeeklyRewards = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const outcome = await quizAdminService.distributeQuizEventRewards(req.params.id);
+        res.json(outcome);
     } catch (error) {
         next(error);
     }

@@ -1,7 +1,39 @@
 import mongoose from 'mongoose';
-import { QuizEventDTO, QuizEventStatus } from '@shared';
+import { QuizEventDTO, QuizEventStatus, QuizWeeklyRewardsDTO, QuizWeeklyRewardTierDTO } from '@shared';
 import { QuizEvent, IQuizEvent } from '../models';
+import { IQuizWeeklyRewards, IQuizWeeklyRewardTier } from '../models/QuizEvent';
 import { AppError } from '../middleware/errorHandler';
+
+function triggerWeeklyQuizMaintenance(now: Date): void {
+    import('./quizWeeklyService')
+        .then(async (m) => {
+            await m.settlePendingWeeklyQuizEvents(now);
+            await m.createWeeklyQuizEventForCurrentWeek(now, false);
+        })
+        .catch(() => undefined);
+}
+
+function serializeWeeklyTier(tier: IQuizWeeklyRewardTier): QuizWeeklyRewardTierDTO {
+    return {
+        box: {
+            boxId: tier.box.boxId ? tier.box.boxId.toString() : undefined,
+            name: tier.box.name,
+            rarity: tier.box.rarity,
+            color: tier.box.color,
+        },
+        coins: tier.coins,
+        xp: tier.xp,
+        tickets: tier.tickets,
+    };
+}
+
+function serializeWeeklyRewards(rewards: IQuizWeeklyRewards): QuizWeeklyRewardsDTO {
+    return {
+        top1: serializeWeeklyTier(rewards.top1),
+        top2: serializeWeeklyTier(rewards.top2),
+        top3: serializeWeeklyTier(rewards.top3),
+    };
+}
 
 /**
  * Synchronizes time-based QuizEvent lifecycle transitions without touching paused events.
@@ -41,6 +73,7 @@ export async function syncQuizEventStatuses(now: Date = new Date()): Promise<voi
  * @returns The active QuizEvent document or null if none is active
  */
 export async function getActiveQuizEvent(now: Date = new Date()): Promise<IQuizEvent | null> {
+    triggerWeeklyQuizMaintenance(now);
     await syncQuizEventStatuses(now);
     return QuizEvent.findOne(
         {
@@ -151,6 +184,7 @@ export function toQuizEventDTO(event: IQuizEvent): QuizEventDTO {
         isWeekly: event.isWeekly,
         weekStart: event.weekStart,
         weekEnd: event.weekEnd,
+        weeklyRewards: event.weeklyRewards ? serializeWeeklyRewards(event.weeklyRewards) : undefined,
         isDistributed: event.isDistributed,
         distributedAt: event.distributedAt ? event.distributedAt.toISOString() : null,
         pausedAt: event.pausedAt ? event.pausedAt.toISOString() : null,

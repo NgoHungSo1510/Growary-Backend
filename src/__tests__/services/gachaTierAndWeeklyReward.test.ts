@@ -199,6 +199,7 @@ describe('Task 3: Gacha Tier Decay, Safe Lock & Weekly Rewards Settlement', () =
             // UserInventory must have received the box
             expect(UserInventory.findOneAndUpdate).toHaveBeenCalledWith(
                 expect.objectContaining({ user: testUserId }),
+                expect.any(Object),
                 expect.any(Object)
             );
         });

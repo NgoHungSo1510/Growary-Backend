@@ -24,6 +24,10 @@ import {
     ensureNoOtherActiveQuizEvent,
     setQuizEventStatus,
 } from './quizEventLifecycleService';
+import {
+    distributeWeeklyQuizRewards,
+    DistributeWeeklyQuizResult,
+} from './quizWeeklyService';
 
 export interface QuizEventStatsDTO {
     totalPlayers: number;
@@ -314,4 +318,29 @@ export async function getQuizEventStats(eventId: string): Promise<QuizEventStats
         avgCorrect: avgCorrect.toFixed(1),
         totalCoinsDistributed,
     };
+}
+
+/**
+ * Triggers idempotent Top 1–2–3 reward distribution for a quiz event from Admin.
+ *
+ * @param eventId - Target QuizEvent ID
+ * @returns Distribution summary and alreadyDistributed flag
+ */
+export async function distributeQuizEventRewards(
+    eventId: string
+): Promise<{ alreadyDistributed: boolean; result: DistributeWeeklyQuizResult }> {
+    const existing = await QuizEvent.findById(eventId);
+    if (!existing) {
+        throw new AppError(404, 'Không tìm thấy sự kiện', 'QUIZ_NOT_FOUND');
+    }
+
+    const result = await distributeWeeklyQuizRewards(eventId);
+    if (!result) {
+        return {
+            alreadyDistributed: true,
+            result: { eventId, distributedCount: 0, winners: [] },
+        };
+    }
+
+    return { alreadyDistributed: false, result };
 }

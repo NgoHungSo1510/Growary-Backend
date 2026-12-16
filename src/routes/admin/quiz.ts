@@ -4,6 +4,8 @@ import {
     createQuizEventSchema,
     updateQuizEventSchema,
     updateQuizEventStatusSchema,
+    updateQuizWeeklyConfigSchema,
+    createWeeklyQuizEventSchema,
     createQuizTopicSchema,
     updateQuizTopicSchema,
     listQuizQuestionsQuerySchema,
@@ -15,6 +17,10 @@ import * as quizAdminController from '../../controllers/quizAdminController';
 const router = Router();
 
 // ==================== QUIZ EVENT MANAGEMENT ====================
+router.get('/quiz/weekly-config', quizAdminController.getWeeklyConfig);
+router.put('/quiz/weekly-config', validate(updateQuizWeeklyConfigSchema), quizAdminController.updateWeeklyConfig);
+router.post('/quiz/events/create-weekly', validate(createWeeklyQuizEventSchema), quizAdminController.createWeeklyEvent);
+router.post('/quiz/events/:id/distribute-rewards', quizAdminController.distributeWeeklyRewards);
 router.get('/quiz/events', quizAdminController.getEvents);
 router.post('/quiz/events', validate(createQuizEventSchema), quizAdminController.createEvent);
 router.put('/quiz/events/:id', validate(updateQuizEventSchema), quizAdminController.updateEvent);

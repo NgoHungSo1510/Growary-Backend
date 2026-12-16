@@ -1,16 +1,23 @@
+/**
+ * Gacha Weekly Cron Job
+ *
+ * Schedule: '59 23 * * 0' (Sunday 23:59 VN)
+ * Timezone: Asia/Ho_Chi_Minh (UTC+7)
+ * Models affected: GachaWeeklyEvent, GachaLeaderboard, User, UserInventory, MysteryBox, Notification
+ */
 import cron from 'node-cron';
 import {
     GachaWeeklyEvent,
     GachaLeaderboard,
     User,
-    UserInventory,
     MysteryBox,
-    Notification,
     IWeeklyRewardTier,
 } from '../models';
 import { getCurrentWeekRange, generateWeeklyRewards } from '../services/gachaRevampService';
 import { mapGachaRarityToBoxRarity } from '../services/gachaTierService';
 import { processLevelUp } from '../services/levelService';
+import { upsertOrIncrementInventoryItem } from '../utils/inventoryUpsertHelper';
+import { notifyRewardReceived } from '../services/rewardNotificationService';
 
 export interface DistributeResult {
     success: boolean;
@@ -83,81 +90,65 @@ export async function distributeWeeklyGachaRewards(targetWeekStart?: string): Pr
 
             if (!rewardTier) continue;
 
-            const user = await User.findById(entry.userId);
-            if (!user) continue;
+            try {
+                const user = await User.findById(entry.userId);
+                if (!user) continue;
 
-            // 1. Cộng Coin, XP/Points, Vé Gacha (R4)
-            user.coins = (user.coins || 0) + (rewardTier.coins || 0);
-            const xpToAdd = rewardTier.xp || 0;
-            user.currentPoints = (user.currentPoints || 0) + xpToAdd;
-            user.totalPointsEarned = (user.totalPointsEarned || 0) + xpToAdd;
-            user.gachaTickets = (user.gachaTickets || 0) + (rewardTier.tickets || 0);
-            if (xpToAdd > 0) {
-                await processLevelUp(user, xpToAdd);
-            }
-            await user.save();
+                // 1. Cộng Coin, XP/Points, Vé Gacha (R4)
+                user.coins = (user.coins || 0) + (rewardTier.coins || 0);
+                const xpToAdd = rewardTier.xp || 0;
+                user.currentPoints = (user.currentPoints || 0) + xpToAdd;
+                user.totalPointsEarned = (user.totalPointsEarned || 0) + xpToAdd;
+                user.gachaTickets = (user.gachaTickets || 0) + (rewardTier.tickets || 0);
+                if (xpToAdd > 0) {
+                    await processLevelUp(user, xpToAdd);
+                }
+                await user.save();
 
-            // 2. Thêm Mystery Box vào UserInventory (chuẩn hóa độ hiếm & fallback - R4)
-            let boxIdToGrant = rewardTier.box?.boxId;
-            if (!boxIdToGrant) {
-                const mappedRarity = mapGachaRarityToBoxRarity(rewardTier.box?.rarity);
-                const fallbackBox = await MysteryBox.findOne({
-                    isActive: true,
-                    rarity: mappedRarity,
+                // 2. Thêm Mystery Box vào UserInventory (chuẩn hóa độ hiếm & fallback - R4)
+                let boxIdToGrant = rewardTier.box?.boxId;
+                if (!boxIdToGrant) {
+                    const mappedRarity = mapGachaRarityToBoxRarity(rewardTier.box?.rarity);
+                    const fallbackBox = await MysteryBox.findOne({
+                        isActive: true,
+                        rarity: mappedRarity,
+                    });
+                    if (fallbackBox) {
+                        boxIdToGrant = fallbackBox._id;
+                    } else {
+                        const anyBox = await MysteryBox.findOne({ isActive: true });
+                        if (anyBox) {
+                            boxIdToGrant = anyBox._id;
+                        }
+                    }
+                }
+
+                if (boxIdToGrant) {
+                    await upsertOrIncrementInventoryItem({
+                        userId: user._id,
+                        itemType: 'mystery_box',
+                        mysteryBoxId: boxIdToGrant,
+                        quantity: 1,
+                    });
+                }
+
+                // 3. Gửi Thông Báo Hệ Thống qua rewardNotificationService
+                await notifyRewardReceived({
+                    userId: String(user._id),
+                    title: `🏆 Vinh Danh Top ${rank} Đua Top Gacha Tuần!`,
+                    message: `Chúc mừng bạn đã đạt Top ${rank} tuần với ${entry.totalScore} điểm!\nPhần thưởng đã gửi vào Kho Đồ:\n+ ${rewardTier.box?.name || 'Rương Thưởng'}\n+ ${rewardTier.coins} Xu\n+ ${rewardTier.xp} EXP\n+ ${rewardTier.tickets} Vé Gacha!`,
                 });
-                if (fallbackBox) {
-                    boxIdToGrant = fallbackBox._id;
-                } else {
-                    const anyBox = await MysteryBox.findOne({ isActive: true });
-                    if (anyBox) {
-                        boxIdToGrant = anyBox._id;
-                    }
-                }
+
+                winners.push({
+                    rank,
+                    userId: user._id.toString(),
+                    username: user.username,
+                    score: entry.totalScore,
+                    rewardBoxName: rewardTier.box?.name,
+                });
+            } catch (winnerError) {
+                console.error(`❌ [GachaWeeklyJob] Lỗi trao thưởng Top ${rank} cho user ${String(entry.userId)}:`, winnerError);
             }
-
-            if (boxIdToGrant) {
-                const updateRes = await UserInventory.findOneAndUpdate(
-                    { user: user._id, 'items.mysteryBox': boxIdToGrant },
-                    {
-                        $inc: { 'items.$.quantity': 1 },
-                        $set: { 'items.$.lastUpdated': new Date() },
-                    }
-                );
-
-                if (!updateRes) {
-                    await UserInventory.findOneAndUpdate(
-                        { user: user._id },
-                        {
-                            $push: {
-                                items: {
-                                    itemType: 'mystery_box',
-                                    mysteryBox: boxIdToGrant,
-                                    quantity: 1,
-                                    lastUpdated: new Date(),
-                                },
-                            },
-                            $setOnInsert: { user: user._id },
-                        },
-                        { upsert: true }
-                    );
-                }
-            }
-
-            // 3. Gửi Thông Báo Hệ Thống
-            await Notification.create({
-                userId: user._id,
-                title: `🏆 Vinh Danh Top ${rank} Đua Top Gacha Tuần!`,
-                message: `Chúc mừng bạn đã đạt Top ${rank} tuần với ${entry.totalScore} điểm!\nPhần thưởng đã gửi vào Kho Đồ:\n+ ${rewardTier.box?.name || 'Rương Thưởng'}\n+ ${rewardTier.coins} Xu\n+ ${rewardTier.xp} EXP\n+ ${rewardTier.tickets} Vé Gacha!`,
-                type: 'reward',
-            });
-
-            winners.push({
-                rank,
-                userId: user._id.toString(),
-                username: user.username,
-                score: entry.totalScore,
-                rewardBoxName: rewardTier.box?.name,
-            });
         }
 
         return {

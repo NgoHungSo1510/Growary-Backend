@@ -56,6 +56,24 @@ export const quizLeaderboardQuerySchema = z.object({
         .optional(),
 });
 
+const quizWeeklyRewardTierSchema = z.object({
+    box: z.object({
+        boxId: z.string().regex(objectIdRegex, 'boxId phải là MongoDB ObjectId').optional(),
+        name: z.string().trim().min(1, 'Tên rương là bắt buộc').max(120),
+        rarity: z.string().trim().min(1, 'Độ hiếm là bắt buộc').max(30),
+        color: z.string().regex(hexColorRegex, 'Màu rương phải là mã Hex #RRGGBB').optional(),
+    }),
+    coins: z.number().int().min(0).max(100000),
+    xp: z.number().int().min(0).max(100000),
+    tickets: z.number().int().min(0).max(1000),
+});
+
+export const quizWeeklyRewardsSchema = z.object({
+    top1: quizWeeklyRewardTierSchema,
+    top2: quizWeeklyRewardTierSchema,
+    top3: quizWeeklyRewardTierSchema,
+});
+
 /**
  * Zod validation schema for creating a quiz event (Admin)
  */
@@ -96,6 +114,7 @@ export const createQuizEventSchema = z
         colorIcon: z.string().regex(hexColorRegex, 'Màu icon phải là mã Hex #RRGGBB').optional().default('#38BDF8'),
         iconName: z.string().max(50, 'Icon name tối đa 50 ký tự').optional().default('quiz'),
         status: z.enum(['upcoming', 'active', 'paused', 'completed']).optional().default('upcoming'),
+        weeklyRewards: quizWeeklyRewardsSchema.optional(),
     })
     .refine((data) => data.endTime > data.startTime, {
         message: 'Thời gian kết thúc phải sau thời gian bắt đầu',
@@ -119,6 +138,7 @@ export const updateQuizEventSchema = z
         colorIcon: z.string().regex(hexColorRegex, 'Màu icon phải là mã Hex #RRGGBB').optional(),
         iconName: z.string().max(50).optional(),
         status: z.enum(['upcoming', 'active', 'paused', 'completed']).optional(),
+        weeklyRewards: quizWeeklyRewardsSchema.optional(),
     })
     .refine(
         (data) => {
@@ -132,6 +152,29 @@ export const updateQuizEventSchema = z
             path: ['endTime'],
         }
     );
+
+/**
+ * Zod validation schema for updating weekly quiz auto-rotation config (Admin)
+ */
+export const updateQuizWeeklyConfigSchema = z.object({
+    autoRotateWeekly: z.boolean(),
+    defaultAttemptsPerDay: z.number().int().min(1).max(20),
+    defaultQuestionsPerAttempt: z.number().int().min(1).max(20),
+    defaultRewardPerCorrect: z.number().int().min(1).max(1000),
+});
+
+/**
+ * Zod validation schema for manually creating the current week's quiz contest (Admin)
+ */
+export const createWeeklyQuizEventSchema = z.object({
+    title: z.string().trim().min(3, 'Tiêu đề từ 3-120 ký tự').max(120, 'Tiêu đề tối đa 120 ký tự').optional(),
+    description: z.string().max(500, 'Mô tả tối đa 500 ký tự').optional(),
+    rewardPerCorrect: z.number().int().min(1).max(1000).optional(),
+    maxAttemptsPerUser: z.number().int().min(1).max(20).optional(),
+    attemptCooldownHours: z.number().min(0).max(168).optional(),
+    questionsPerAttempt: z.number().int().min(1).max(20).optional(),
+    weeklyRewards: quizWeeklyRewardsSchema.optional(),
+});
 
 /**
  * Zod validation schema for transitioning a quiz event status (Admin)
