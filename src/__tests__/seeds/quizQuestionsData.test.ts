@@ -2,19 +2,54 @@ import mongoose from 'mongoose';
 import { QUIZ_SEED_TOPICS } from '../../seeds/data/quizQuestions';
 import { createQuizQuestionSchema } from '../../validators/quizValidator';
 
+const EXPECTED_ENGLISH_SPECS = [
+  {
+    name: 'Tiếng Anh 8–9: Từ Vựng & Giao Tiếp Đời Sống',
+    minGrade: 8,
+    allowedGrades: [8, 9],
+    easy: 14,
+    medium: 14,
+    hard: 12,
+  },
+  {
+    name: 'Tiếng Anh 8–10: Ngữ Pháp, Thì & Câu Điều Kiện',
+    minGrade: 8,
+    allowedGrades: [8, 9, 10],
+    easy: 14,
+    medium: 14,
+    hard: 12,
+  },
+  {
+    name: 'Tiếng Anh 10–12: Phrasal Verbs, Idioms & Collocations',
+    minGrade: 10,
+    allowedGrades: [10, 11, 12],
+    easy: 12,
+    medium: 15,
+    hard: 13,
+  },
+  {
+    name: 'Tiếng Anh 10–12: Đọc Hiểu Ngắn & Sửa Lỗi Sai',
+    minGrade: 10,
+    allowedGrades: [10, 11, 12],
+    easy: 12,
+    medium: 15,
+    hard: 13,
+  },
+] as const;
+
 describe('Quiz Seed Questions Data Verification', () => {
-  it('contains exactly 8 curated topics', () => {
+  it('contains exactly 12 curated topics', () => {
     expect(QUIZ_SEED_TOPICS).toBeDefined();
     expect(Array.isArray(QUIZ_SEED_TOPICS)).toBe(true);
-    expect(QUIZ_SEED_TOPICS.length).toBe(8);
+    expect(QUIZ_SEED_TOPICS.length).toBe(12);
   });
 
-  it('contains at least 160 questions in total', () => {
+  it('contains at least 320 questions in total', () => {
     const totalQuestions = QUIZ_SEED_TOPICS.reduce(
       (sum: number, topic) => sum + topic.questions.length,
       0
     );
-    expect(totalQuestions).toBeGreaterThanOrEqual(160);
+    expect(totalQuestions).toBeGreaterThanOrEqual(320);
   });
 
   it('ensures each topic has at least 20 questions and balanced difficulty', () => {
@@ -32,6 +67,41 @@ describe('Quiz Seed Questions Data Verification', () => {
       expect(easyCount).toBeGreaterThanOrEqual(5);
       expect(mediumCount).toBeGreaterThanOrEqual(5);
       expect(hardCount).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('validates all 4 Grade 8-12 English topics, difficulty counts, grades, explanations, and answer balance', () => {
+    const englishTopics = QUIZ_SEED_TOPICS.filter((t) => t.subject === 'english');
+    expect(englishTopics.length).toBe(4);
+
+    for (const spec of EXPECTED_ENGLISH_SPECS) {
+      const topic = englishTopics.find((t) => t.name === spec.name);
+      expect(topic).toBeDefined();
+      if (!topic) continue;
+
+      expect(topic.minGrade).toBe(spec.minGrade);
+      expect(topic.questions.length).toBe(40);
+      expect(topic.questions.filter((q) => q.difficulty === 'easy').length).toBe(spec.easy);
+      expect(topic.questions.filter((q) => q.difficulty === 'medium').length).toBe(spec.medium);
+      expect(topic.questions.filter((q) => q.difficulty === 'hard').length).toBe(spec.hard);
+
+      const topicDist: Record<0 | 1 | 2 | 3, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
+      for (const q of topic.questions) {
+        expect(q.subject).toBe('english');
+        expect(q.grade).toBeDefined();
+        expect(spec.allowedGrades as readonly number[]).toContain(q.grade);
+        expect(typeof q.explanation).toBe('string');
+        const trimmedExp = (q.explanation ?? '').trim();
+        expect(trimmedExp.length).toBeGreaterThanOrEqual(10);
+        expect(trimmedExp.length).toBeLessThanOrEqual(500);
+        topicDist[q.correctIndex]++;
+      }
+
+      const minTopicShare = Math.floor(topic.questions.length * 0.15); // >= 6/40
+      expect(topicDist[0]).toBeGreaterThanOrEqual(minTopicShare);
+      expect(topicDist[1]).toBeGreaterThanOrEqual(minTopicShare);
+      expect(topicDist[2]).toBeGreaterThanOrEqual(minTopicShare);
+      expect(topicDist[3]).toBeGreaterThanOrEqual(minTopicShare);
     }
   });
 
