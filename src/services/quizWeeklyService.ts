@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { QuizWeeklyAutoConfigDTO, QuizWeeklyRewardTierDTO, QuizWeeklyRewardsDTO } from '@shared';
 import { QuizEvent, IQuizEvent, QuizAttempt, MysteryBox, IMysteryBox, User, IUser, SystemConfig } from '../models';
+import { IQuizWeeklyRewards, IQuizWeeklyRewardTier } from '../models/QuizEvent';
 import { AppError } from '../middleware/errorHandler';
 import { upsertOrIncrementInventoryItem } from '../utils/inventoryUpsertHelper';
 import { notifyRewardReceived } from './rewardNotificationService';
@@ -45,13 +46,23 @@ function normalizeAutoConfig(raw: Partial<QuizWeeklyAutoConfigDTO> | null | unde
     };
 }
 
+type AnyWeeklyRewardTier = IQuizWeeklyRewardTier | QuizWeeklyRewardTierDTO;
+type AnyWeeklyRewards = IQuizWeeklyRewards | QuizWeeklyRewardsDTO;
+
+function isDuplicateKeyError(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) return false;
+    if (Reflect.get(error, 'code') === 11000) return true;
+    const cause = Reflect.get(error, 'cause');
+    return typeof cause === 'object' && cause !== null && Reflect.get(cause, 'code') === 11000;
+}
+
 function pickTierBox(list: IMysteryBox[], fb: QuizWeeklyRewardTierDTO['box']): QuizWeeklyRewardTierDTO['box'] {
     if (list.length === 0) return fb;
     const chosen = list[Math.floor(Math.random() * list.length)];
     return { boxId: chosen._id.toString(), name: chosen.name, rarity: chosen.rarity, color: RARITY_COLOR_MAP[chosen.rarity] ?? fb.color };
 }
 
-async function resolveBoxIdForTier(tier: QuizWeeklyRewardTierDTO): Promise<string | mongoose.Types.ObjectId | undefined> {
+async function resolveBoxIdForTier(tier: AnyWeeklyRewardTier): Promise<string | mongoose.Types.ObjectId | undefined> {
     if (tier.box?.boxId) return tier.box.boxId;
     const mappedRarity = mapGachaRarityToBoxRarity(tier.box?.rarity);
     const matchingBox = await MysteryBox.findOne({ isActive: true, rarity: mappedRarity });
@@ -152,9 +163,7 @@ export async function createWeeklyQuizEventForCurrentWeek(
     const { weekStart, weekEnd, startTime, endTime } = getQuizWeekRange(now);
     const existingWeekly = await QuizEvent.findOne({ isWeekly: true, weekStart });
     if (existingWeekly) {
-        if (forceManual) {
-            throw new AppError(409, 'Tuần hiện tại đã có cuộc thi Quiz tuần.', 'QUIZ_WEEKLY_ALREADY_EXISTS');
-        }
+        if (forceManual) throw new AppError(409, 'Tuần hiện tại đã có cuộc thi Quiz tuần.', 'QUIZ_WEEKLY_ALREADY_EXISTS');
         return null;
     }
 
@@ -162,58 +171,56 @@ export async function createWeeklyQuizEventForCurrentWeek(
     const activeConflict = await QuizEvent.findOne({ status: 'active' });
     if (activeConflict) {
         if (forceManual) {
-            throw new AppError(
-                409,
-                'Đang có cuộc thi Quiz khác đang hoạt động. Vui lòng tạm dừng hoặc kết thúc cuộc thi hiện tại trước khi tạo cuộc thi tuần.',
-                'QUIZ_ACTIVE_EVENT_CONFLICT'
-            );
+            throw new AppError(409, 'Đang có cuộc thi Quiz khác đang hoạt động. Vui lòng tạm dừng hoặc kết thúc cuộc thi hiện tại trước khi tạo cuộc thi tuần.', 'QUIZ_ACTIVE_EVENT_CONFLICT');
         }
         return null;
     }
 
     const weeklyRewards = options?.weeklyRewards ?? (await generateQuizWeeklyRewards());
-    return QuizEvent.create({
-        title: options?.title?.trim() || `Đấu Trường Tri Thức Tuần (${weekStart})`,
-        description: options?.description ?? 'Cuộc thi Quiz hàng tuần — Đua Top 1–2–3 nhận Rương Thần Bí, Xu, EXP và Vé Gacha!',
-        startTime,
-        endTime,
-        status: 'active',
-        colorBg: '#4F46E5',
-        colorIcon: '#FDE047',
-        iconName: 'emoji-events',
-        rewardPerCorrect: options?.rewardPerCorrect ?? autoConfig.defaultRewardPerCorrect,
-        maxAttemptsPerUser: options?.maxAttemptsPerUser ?? autoConfig.defaultAttemptsPerDay,
-        attemptCooldownHours: options?.attemptCooldownHours ?? 24,
-        questionsPerAttempt: options?.questionsPerAttempt ?? autoConfig.defaultQuestionsPerAttempt,
-        isWeekly: true,
-        weekStart,
-        weekEnd,
-        weeklyRewards,
-        isDistributed: false,
-        distributedAt: null,
-    });
+    try {
+        return await QuizEvent.create({
+            title: options?.title?.trim() || `Đấu Trường Tri Thức Tuần (${weekStart})`,
+            description: options?.description ?? 'Cuộc thi Quiz hàng tuần — Đua Top 1–2–3 nhận Rương Thần Bí, Xu, EXP và Vé Gacha!',
+            startTime, endTime, status: 'active',
+            colorBg: '#4F46E5', colorIcon: '#FDE047', iconName: 'emoji-events',
+            rewardPerCorrect: options?.rewardPerCorrect ?? autoConfig.defaultRewardPerCorrect,
+            maxAttemptsPerUser: options?.maxAttemptsPerUser ?? autoConfig.defaultAttemptsPerDay,
+            attemptCooldownHours: options?.attemptCooldownHours ?? 24,
+            questionsPerAttempt: options?.questionsPerAttempt ?? autoConfig.defaultQuestionsPerAttempt,
+            isWeekly: true, weekStart, weekEnd, weeklyRewards, isDistributed: false, distributedAt: null,
+        });
+    } catch (error: unknown) {
+        if (isDuplicateKeyError(error)) {
+            if (forceManual) throw new AppError(409, 'Tuần hiện tại đã có cuộc thi Quiz tuần.', 'QUIZ_WEEKLY_ALREADY_EXISTS');
+            return null;
+        }
+        throw error;
+    }
 }
 
 /**
  * Atomically locks and distributes Top 1–2–3 weekly quiz rewards (coins, XP, tickets,
  * MysteryBox in UserInventory, and mailbox notification). Strictly idempotent.
- * @param eventId - Optional target QuizEvent ID; defaults to latest pending weekly contest
+ * @param eventId - Optional target QuizEvent ID; defaults to latest pending started weekly contest
+ * @param now - Reference timestamp used when selecting a started weekly contest without eventId
  * @returns Distribution summary or null if already distributed / not found
  */
-export async function distributeWeeklyQuizRewards(eventId?: string): Promise<DistributeWeeklyQuizResult | null> {
+export async function distributeWeeklyQuizRewards(
+    eventId?: string,
+    now: Date = new Date()
+): Promise<DistributeWeeklyQuizResult | null> {
     const filter: Record<string, unknown> = eventId
         ? { _id: eventId, isDistributed: { $ne: true } }
-        : { isWeekly: true, isDistributed: { $ne: true }, status: { $ne: 'paused' } };
+        : { isWeekly: true, isDistributed: { $ne: true }, status: { $ne: 'paused' }, startTime: { $lte: now } };
 
     const locked = await QuizEvent.findOneAndUpdate(
         filter,
-        { $set: { isDistributed: true, distributedAt: new Date(), status: 'completed' } },
+        { $set: { isDistributed: true, distributedAt: now, status: 'completed' } },
         eventId ? { new: true } : { new: true, sort: { endTime: -1 } }
     );
     if (!locked) return null;
 
-    const weeklyRewards: QuizWeeklyRewardsDTO =
-        (locked.weeklyRewards as unknown as QuizWeeklyRewardsDTO | undefined) ?? (await generateQuizWeeklyRewards());
+    const weeklyRewards: AnyWeeklyRewards = locked.weeklyRewards ?? (await generateQuizWeeklyRewards());
     const topAgg = (await QuizAttempt.aggregate([
         { $match: { quizEvent: locked._id, status: 'completed' } },
         {
@@ -231,7 +238,7 @@ export async function distributeWeeklyQuizRewards(eventId?: string): Promise<Dis
 
     const users = await User.find({ _id: { $in: topAgg.map((e) => e._id) } });
     const userMap = new Map<string, IUser>(users.map((u) => [u._id.toString(), u]));
-    const tierByRank: Record<number, QuizWeeklyRewardTierDTO> = { 1: weeklyRewards.top1, 2: weeklyRewards.top2, 3: weeklyRewards.top3 };
+    const tierByRank: Record<number, AnyWeeklyRewardTier> = { 1: weeklyRewards.top1, 2: weeklyRewards.top2, 3: weeklyRewards.top3 };
     const winners: WeeklyQuizWinnerDTO[] = [];
 
     for (let i = 0; i < topAgg.length; i++) {
@@ -289,7 +296,7 @@ export async function settlePendingWeeklyQuizEvents(now: Date = new Date()): Pro
     let settledCount = 0;
     for (const ev of pendingEvents) {
         try {
-            if ((await distributeWeeklyQuizRewards(ev._id.toString())) !== null) settledCount++;
+            if ((await distributeWeeklyQuizRewards(ev._id.toString(), now)) !== null) settledCount++;
         } catch (error) {
             console.error(`❌ [QuizWeeklyService] Lỗi Lazy Settlement cho QuizEvent ${ev._id.toString()}:`, error);
         }

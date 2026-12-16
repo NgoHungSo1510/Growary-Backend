@@ -96,7 +96,10 @@ const QuizEventSchema = new Schema<IQuizEvent>(
 
 QuizEventSchema.index({ status: 1 });
 QuizEventSchema.index({ startTime: 1, endTime: 1 });
-QuizEventSchema.index({ isWeekly: 1, weekStart: 1 });
+QuizEventSchema.index(
+  { isWeekly: 1, weekStart: 1 },
+  { unique: true, partialFilterExpression: { isWeekly: true, weekStart: { $type: 'string' } } }
+);
 QuizEventSchema.index({ isWeekly: 1, isDistributed: 1, endTime: 1 });
 QuizEventSchema.index({ status: 1, startTime: 1, endTime: 1 });
 

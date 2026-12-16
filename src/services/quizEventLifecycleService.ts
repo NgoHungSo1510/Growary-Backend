@@ -4,13 +4,31 @@ import { QuizEvent, IQuizEvent } from '../models';
 import { IQuizWeeklyRewards, IQuizWeeklyRewardTier } from '../models/QuizEvent';
 import { AppError } from '../middleware/errorHandler';
 
-function triggerWeeklyQuizMaintenance(now: Date): void {
-    import('./quizWeeklyService')
+let inFlightWeeklyMaintenance: Promise<void> | null = null;
+
+/**
+ * Triggers fire-and-forget weekly quiz settlement and optional auto-rotation with
+ * in-process promise coalescing so concurrent requests share one in-flight run.
+ *
+ * @param now - Reference timestamp for settlement and rotation checks
+ * @returns Shared in-flight maintenance promise
+ */
+export function triggerWeeklyQuizMaintenance(now: Date = new Date()): Promise<void> {
+    if (inFlightWeeklyMaintenance) {
+        return inFlightWeeklyMaintenance;
+    }
+
+    inFlightWeeklyMaintenance = import('./quizWeeklyService')
         .then(async (m) => {
             await m.settlePendingWeeklyQuizEvents(now);
             await m.createWeeklyQuizEventForCurrentWeek(now, false);
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => {
+            inFlightWeeklyMaintenance = null;
+        });
+
+    return inFlightWeeklyMaintenance;
 }
 
 function serializeWeeklyTier(tier: IQuizWeeklyRewardTier): QuizWeeklyRewardTierDTO {
@@ -73,7 +91,7 @@ export async function syncQuizEventStatuses(now: Date = new Date()): Promise<voi
  * @returns The active QuizEvent document or null if none is active
  */
 export async function getActiveQuizEvent(now: Date = new Date()): Promise<IQuizEvent | null> {
-    triggerWeeklyQuizMaintenance(now);
+    void triggerWeeklyQuizMaintenance(now);
     await syncQuizEventStatuses(now);
     return QuizEvent.findOne(
         {

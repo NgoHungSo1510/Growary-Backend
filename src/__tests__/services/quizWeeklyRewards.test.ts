@@ -6,6 +6,7 @@ import {
     settlePendingWeeklyQuizEvents,
     getQuizWeekRange,
 } from '../../services/quizWeeklyService';
+import { triggerWeeklyQuizMaintenance } from '../../services/quizEventLifecycleService';
 import { QuizEvent, QuizAttempt, User, UserInventory, MysteryBox, Notification, SystemConfig } from '../../models';
 import { processLevelUp } from '../../services/levelService';
 
@@ -471,5 +472,92 @@ describe('Quiz Weekly Contests & Top 1-2-3 Rewards', () => {
         expect(pausedUser.coins).toBe(100);
         expect(currentUnendedWeekly.status).toBe('active');
         expect(currentUnendedWeekly.isDistributed).toBe(false);
+    });
+
+    it('6. distributeWeeklyQuizRewards() without eventId targets only started weekly events (startTime <= now) and ignores future upcoming weekly events', async () => {
+        seedBoxes();
+        const rewards = await generateQuizWeeklyRewards();
+        const champ = makeUser('current_week_champ');
+
+        const startedWeekly = await QuizEvent.create({
+            title: 'Current Started Weekly',
+            startTime: new Date('2026-12-13T17:00:00.000Z'),
+            endTime: new Date('2026-12-20T16:59:59.999Z'),
+            status: 'active',
+            isWeekly: true,
+            weekStart: '2026-12-14',
+            weekEnd: '2026-12-20',
+            weeklyRewards: rewards,
+            isDistributed: false,
+        });
+        const futureUpcomingWeekly = await QuizEvent.create({
+            title: 'Next Week Upcoming',
+            startTime: new Date('2026-12-20T17:00:00.000Z'),
+            endTime: new Date('2026-12-27T16:59:59.999Z'),
+            status: 'upcoming',
+            isWeekly: true,
+            weekStart: '2026-12-21',
+            weekEnd: '2026-12-27',
+            weeklyRewards: rewards,
+            isDistributed: false,
+        });
+
+        attemptStore.push({
+            _id: new mongoose.Types.ObjectId(),
+            user: champ._id,
+            quizEvent: startedWeekly._id,
+            status: 'completed',
+            score: 350,
+            maxStreak: 4,
+            completedAt: new Date('2026-12-20T12:00:00Z'),
+            updatedAt: new Date('2026-12-20T12:00:00Z'),
+        });
+
+        const sundayCronTime = new Date('2026-12-20T16:59:00.000Z');
+        const result = await distributeWeeklyQuizRewards(undefined, sundayCronTime);
+
+        expect(result?.eventId).toBe(startedWeekly._id.toString());
+        expect(result?.distributedCount).toBe(1);
+        expect(startedWeekly.isDistributed).toBe(true);
+        expect(startedWeekly.status).toBe('completed');
+        expect(champ.coins).toBe(1600);
+
+        // Future upcoming contest must remain untouched
+        expect(futureUpcomingWeekly.status).toBe('upcoming');
+        expect(futureUpcomingWeekly.isDistributed).toBe(false);
+    });
+
+    it('7. createWeeklyQuizEventForCurrentWeek handles E11000 gracefully on auto-rotate and triggerWeeklyQuizMaintenance coalesces concurrent triggers', async () => {
+        configStore.set('quiz_weekly_auto_rotate', JSON.stringify({
+            autoRotateWeekly: true, defaultAttemptsPerDay: 3, defaultQuestionsPerAttempt: 5, defaultRewardPerCorrect: 50,
+        }));
+        const dupErr = Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+        (QuizEvent.create as jest.Mock).mockRejectedValueOnce(dupErr);
+
+        const autoResult = await createWeeklyQuizEventForCurrentWeek(fixedNow, false);
+        expect(autoResult).toBeNull();
+
+        (QuizEvent.create as jest.Mock).mockRejectedValueOnce(dupErr);
+        await expect(createWeeklyQuizEventForCurrentWeek(fixedNow, true)).rejects.toMatchObject({
+            statusCode: 409,
+            code: 'QUIZ_WEEKLY_ALREADY_EXISTS',
+        });
+
+        // Coalescing: two concurrent maintenance calls invoke QuizEvent.find (and create) once while in-flight
+        seedBoxes();
+        let resolveFind!: (rows: unknown[]) => void;
+        const pendingFind = new Promise<unknown[]>((resolve) => {
+            resolveFind = resolve;
+        });
+        (QuizEvent.find as jest.Mock).mockReturnValueOnce(pendingFind);
+
+        const p1 = triggerWeeklyQuizMaintenance(fixedNow);
+        const p2 = triggerWeeklyQuizMaintenance(fixedNow);
+        expect(p1).toBe(p2);
+
+        resolveFind([]);
+        await Promise.all([p1, p2]);
+        expect(QuizEvent.find).toHaveBeenCalledTimes(1);
+        expect(QuizEvent.create).toHaveBeenCalledTimes(3); // 2 rejected E11000 attempts + 1 coalesced create
     });
 });
