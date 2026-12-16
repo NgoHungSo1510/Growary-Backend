@@ -68,6 +68,7 @@ export interface User {
     totalCoinsSpent?: number;
     gachaTickets?: number;
     gachaTier?: number;
+    gachaSpinsInTier?: number;
     gachaTierEnteredAt?: string | Date;
     vipTier?: number;
     claimedVipTiers?: number[];

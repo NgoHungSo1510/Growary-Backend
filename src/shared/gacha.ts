@@ -51,6 +51,7 @@ export interface GachaItemDTO {
     imageUrl?: string;
     iconUrl?: string;
     rewardAmount?: number;
+    isTierKey?: boolean;
     isActive: boolean;
 }
 
@@ -71,7 +72,30 @@ export interface GachaItem {
     rewardAmount?: number;
     imageUrl?: string;
     iconUrl?: string;
+    isTierKey?: boolean;
     isActive: boolean;
+}
+
+export interface GachaTierKeyRuleDTO {
+    tier: number;
+    minSpinsRequired: number;
+    hardPitySpins: number;
+}
+
+export interface GachaTierKeyConfigDTO {
+    maxTier: number;
+    rules: GachaTierKeyRuleDTO[];
+}
+
+export interface GachaKeyProgressDTO {
+    currentTier: number;
+    maxTier: number;
+    spinsInTier: number;
+    minSpinsRequired: number;
+    hardPitySpins: number;
+    isKeyUnlocked: boolean;
+    spinsRemainingToUnlock: number;
+    isMaxTier: boolean;
 }
 
 export interface GachaTierDecayCandidateDTO {

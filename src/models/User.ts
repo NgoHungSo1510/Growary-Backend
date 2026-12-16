@@ -17,6 +17,7 @@ export interface IUser extends Document {
     xp: number;
     level: number;
     gachaTier: number;
+    gachaSpinsInTier?: number;
     gachaTierEnteredAt?: Date;
     currentPoints: number;
     totalPointsEarned: number;
@@ -131,6 +132,11 @@ const UserSchema = new Schema<IUser>(
         gachaTier: {
             type: Number,
             default: 1,
+        },
+        gachaSpinsInTier: {
+            type: Number,
+            default: 0,
+            min: 0,
         },
         gachaTierEnteredAt: {
             type: Date,

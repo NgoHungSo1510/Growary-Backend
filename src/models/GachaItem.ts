@@ -16,6 +16,7 @@ export interface IGachaItem extends Document {
     probability: number; // percentage weighting
     tier: number; // Tier the item belongs to (default 1)
     imageUrl?: string;
+    isTierKey?: boolean;
     isActive: boolean;
     createdBy: mongoose.Types.ObjectId;
     createdAt: Date;
@@ -84,6 +85,10 @@ const GachaItemSchema = new Schema<IGachaItem>(
             type: String,
             trim: true,
         },
+        isTierKey: {
+            type: Boolean,
+            default: false,
+        },
         isActive: {
             type: Boolean,
             default: true,
@@ -100,5 +105,6 @@ const GachaItemSchema = new Schema<IGachaItem>(
 // Compound indexes to quickly pull active gacha items for a specific tier
 GachaItemSchema.index({ isActive: 1, tier: 1 });
 GachaItemSchema.index({ tier: 1, isActive: 1 });
+GachaItemSchema.index({ tier: 1, isActive: 1, isTierKey: 1 });
 
 export const GachaItem = mongoose.model<IGachaItem>('GachaItem', GachaItemSchema);
