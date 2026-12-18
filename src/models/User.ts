@@ -218,5 +218,6 @@ const UserSchema = new Schema<IUser>(
 );
 
 // Index for faster queries
+UserSchema.index({ unlockedAvatarFrames: 1 });
 
 export const User = mongoose.model<IUser>('User', UserSchema);

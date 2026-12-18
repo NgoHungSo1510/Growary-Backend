@@ -1,5 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import type { QuizEventStatus } from '../shared/quiz';
+import { IWeeklyRewardFrame, WeeklyRewardFrameSchema } from './AvatarFrame';
 
 export interface IQuizWeeklyRewardTier {
   box: {
@@ -11,6 +12,7 @@ export interface IQuizWeeklyRewardTier {
   coins: number;
   xp: number;
   tickets: number;
+  frame?: IWeeklyRewardFrame | null;
 }
 
 export interface IQuizWeeklyRewards {
@@ -55,6 +57,7 @@ const QuizWeeklyRewardTierSchema = new Schema<IQuizWeeklyRewardTier>(
     coins:   { type: Number, required: true, min: 0 },
     xp:      { type: Number, required: true, min: 0 },
     tickets: { type: Number, required: true, min: 0 },
+    frame:   { type: WeeklyRewardFrameSchema, default: null },
   },
   { _id: false }
 );

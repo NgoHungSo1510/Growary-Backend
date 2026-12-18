@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { IWeeklyRewardFrame, WeeklyRewardFrameSchema } from './AvatarFrame';
 
 export interface IFeaturedBox {
     boxId: mongoose.Types.ObjectId;
@@ -16,6 +17,7 @@ export interface IWeeklyRewardTier {
     coins: number;
     xp: number;
     tickets: number;
+    frame?: IWeeklyRewardFrame | null;
 }
 
 export interface IWeeklyRewards {
@@ -68,6 +70,7 @@ const WeeklyRewardTierSchema = new Schema<IWeeklyRewardTier>(
         coins: { type: Number, required: true },
         xp: { type: Number, required: true },
         tickets: { type: Number, required: true },
+        frame: { type: WeeklyRewardFrameSchema, default: null },
     },
     { _id: false }
 );

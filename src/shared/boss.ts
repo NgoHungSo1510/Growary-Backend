@@ -1,4 +1,5 @@
 // Shared Boss & Battle Types
+import type { AvatarFrameDTO } from './avatarFrame';
 
 export type BossStatus = 'pool' | 'active' | 'completed' | 'upcoming';
 export type MiniGameType = 'random' | 'tap' | 'reflex' | 'quiz' | 'memory';
@@ -115,6 +116,8 @@ export interface BossCollectionDTO {
     bonusTickets: number;
     isActive: boolean;
     bossCount?: number;
+    rewardFrameId?: string | null;
+    rewardFrame?: AvatarFrameDTO | null;
 }
 
 export interface BossCollectionAssignPayload {

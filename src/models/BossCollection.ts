@@ -9,6 +9,7 @@ export interface IBossCollection extends Document {
     themeColor: string;         // Màu đại diện, VD: "#3b82f6"
     completionStory: string;    // Truyện tổng kết, hiện khi user sưu tập đủ 100%
     bonusTickets: number;       // Số vé gacha thưởng khi hoàn thành bộ
+    rewardFrameId?: string | null;
     isActive: boolean;
     createdAt: Date;
     updatedAt: Date;
@@ -24,6 +25,7 @@ const BossCollectionSchema = new Schema<IBossCollection>(
         themeColor: { type: String, default: '#ef4444' },
         completionStory: { type: String, trim: true, default: '' },
         bonusTickets: { type: Number, default: 0 },
+        rewardFrameId: { type: String, trim: true, default: null },
         isActive: { type: Boolean, default: true },
     },
     { timestamps: true }

@@ -1,4 +1,9 @@
 // Shared Gacha Types - Growary
+import type {
+    AvatarFrameDTO,
+    GrantAvatarFrameResultDTO,
+    WeeklyRewardFrameDTO,
+} from './avatarFrame';
 
 export type GachaRarity = 'normal' | 'rare' | 'epic' | 'legend';
 export type GachaItemRarity = GachaRarity;
@@ -53,6 +58,8 @@ export interface GachaItemDTO {
     rewardAmount?: number;
     isTierKey?: boolean;
     isActive: boolean;
+    rewardFrameId?: string | null;
+    rewardFrame?: AvatarFrameDTO | null;
 }
 
 export interface GachaItem {
@@ -74,6 +81,27 @@ export interface GachaItem {
     iconUrl?: string;
     isTierKey?: boolean;
     isActive: boolean;
+    rewardFrameId?: string | null;
+    rewardFrame?: AvatarFrameDTO | null;
+}
+
+export interface GachaSpinResponse {
+    success: boolean;
+    wonItem: GachaItemDTO;
+    grantedItemDetails?: unknown;
+    tierUpgraded?: boolean;
+    triggeredPity?: boolean;
+    newGachaTier?: number;
+    scoreGained?: number;
+    keyProgress?: GachaKeyProgressDTO;
+    frameGrant?: GrantAvatarFrameResultDTO | null;
+    newStats?: {
+        coins: number;
+        xp: number;
+        gachaTickets: number;
+        gachaTier: number;
+        gachaSpinsInTier?: number;
+    };
 }
 
 export interface GachaTierKeyRuleDTO {
@@ -133,6 +161,7 @@ export interface WeeklyRewardTier {
     coins: number;
     xp: number;
     tickets: number;
+    frame?: WeeklyRewardFrameDTO | null;
 }
 
 export interface WeeklyRewardsConfig {
@@ -157,6 +186,7 @@ export interface CommunityAchievement {
     userId: string;
     username: string;
     avatarUrl?: string;
+    avatarFrame?: string | null;
     type: 'tier_up' | 'rare_drop' | 'score_milestone';
     title: string;
     description: string;
@@ -169,6 +199,7 @@ export interface GachaLeaderboardEntry {
     userId: string;
     username: string;
     avatarUrl?: string;
+    avatarFrame?: string | null;
     totalScore: number;
     spinCount: number;
     bestRarity: GachaItemRarity;

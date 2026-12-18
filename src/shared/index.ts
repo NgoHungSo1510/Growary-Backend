@@ -8,3 +8,5 @@ export * from './event';
 export * from './gacha';
 export * from './quiz';
 export * from './seasonPass';
+export * from './avatarFrame';
+export * from './weeklyRewardPool';

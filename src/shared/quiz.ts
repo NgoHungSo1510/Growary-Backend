@@ -1,4 +1,5 @@
 // Shared Quiz Types - Growary Monorepo
+import type { WeeklyRewardFrameDTO } from './avatarFrame';
 
 export type QuizDifficulty = 'easy' | 'medium' | 'hard';
 export type QuizEventStatus = 'upcoming' | 'active' | 'paused' | 'completed';
@@ -24,6 +25,7 @@ export interface QuizWeeklyRewardTierDTO {
     coins: number;
     xp: number;
     tickets: number;
+    frame?: WeeklyRewardFrameDTO | null;
 }
 
 export interface QuizWeeklyRewardsDTO {
@@ -152,6 +154,7 @@ export interface QuizLeaderboardEntry {
     userId: string;
     username: string;
     avatarUrl?: string;
+    avatarFrame?: string | null;
     totalScore: number;
     attemptsCount: number;
     bestStreak: number;

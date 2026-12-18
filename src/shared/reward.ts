@@ -1,4 +1,9 @@
 // Shared Reward & Shop Types
+import type {
+    AvatarFrameConversionRewardDTO,
+    AvatarFrameDTO,
+    AvatarFrameRarity,
+} from './avatarFrame';
 
 export type VoucherStatus = 'active' | 'pending_use' | 'used' | 'expired';
 
@@ -112,10 +117,16 @@ export interface OpenMysteryBoxResult {
         remainingBoxes: number;
     };
     rewards?: {
-        type: string;
+        type: 'coins' | 'gacha_ticket' | 'fragment' | 'voucher' | 'special_item' | 'avatar_frame' | string;
         name: string;
         amount: number;
         rarity?: string;
         iconUrl?: string;
     }[];
+    frameReward?: AvatarFrameDTO | null;
+    duplicateConversion?: {
+        frameName: string;
+        rarity: AvatarFrameRarity;
+        reward: AvatarFrameConversionRewardDTO;
+    } | null;
 }

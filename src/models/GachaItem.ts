@@ -17,6 +17,7 @@ export interface IGachaItem extends Document {
     tier: number; // Tier the item belongs to (default 1)
     imageUrl?: string;
     isTierKey?: boolean;
+    rewardFrameId?: string | null;
     isActive: boolean;
     createdBy: mongoose.Types.ObjectId;
     createdAt: Date;
@@ -88,6 +89,11 @@ const GachaItemSchema = new Schema<IGachaItem>(
         isTierKey: {
             type: Boolean,
             default: false,
+        },
+        rewardFrameId: {
+            type: String,
+            trim: true,
+            default: null,
         },
         isActive: {
             type: Boolean,
