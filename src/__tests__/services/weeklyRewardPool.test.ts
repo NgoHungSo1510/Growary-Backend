@@ -5,6 +5,7 @@ import {
     DEFAULT_WEEKLY_REWARD_POOL_CONFIG,
     generateUnifiedWeeklyRewards,
     getWeeklyRewardPoolConfig,
+    grantWeeklyTierFrameSuffix,
     pickTwoLayerWeeklyChest,
     previewRollWeeklyRewards,
     updateWeeklyRewardPoolConfig,
@@ -513,5 +514,17 @@ describe('Weekly Reward Pool Service (Two-Layer Shared Pool)', () => {
         expect(loaded.top1.coins.min).toBe(1200);
         const updated = await updateWeeklyRewardPoolConfig(DEFAULT_WEEKLY_REWARD_POOL_CONFIG);
         expect(updated.top3.tickets.max).toBe(1);
+    });
+
+    it('6. grantWeeklyTierFrameSuffix isolates frame grant errors and returns empty string without aborting primary payout', async () => {
+        const uid = new mongoose.Types.ObjectId().toString();
+        (AvatarFrame.findOne as jest.Mock).mockResolvedValue(null);
+        (User.findOneAndUpdate as jest.Mock).mockRejectedValueOnce(new Error('DB transient failure'));
+        const errSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        const suffix = await grantWeeklyTierFrameSuffix(uid, 'frame_ev_legend_1', 'Đua Top Tuần');
+        expect(suffix).toBe('');
+        expect(errSpy).toHaveBeenCalled();
+        errSpy.mockRestore();
     });
 });

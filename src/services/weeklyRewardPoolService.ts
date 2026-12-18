@@ -8,8 +8,10 @@ import type {
 import { MysteryBox, SystemConfig } from '../models';
 import { grantAvatarFrameToUser, pickLeastOwnedEventFrame } from './avatarFrameService';
 
+/** SystemConfig key storing the shared two-layer weekly reward pool configuration. */
 export const WEEKLY_REWARD_POOL_CONFIG_KEY = 'weekly_reward_pool_config';
 
+/** Default Top 1-2-3 weekly reward pool configuration for both Gacha and Quiz events. */
 export const DEFAULT_WEEKLY_REWARD_POOL_CONFIG: WeeklyRewardPoolConfigDTO = {
     top1: {
         rarityWeights: { common: 0, rare: 20, epic: 60, legendary: 20 },
@@ -261,12 +263,17 @@ export async function grantWeeklyTierFrameSuffix(
     sourceLabel: string
 ): Promise<string> {
     if (!frameId) return '';
-    const grantRes = await grantAvatarFrameToUser(userId, frameId, sourceLabel, { skipNotification: true });
-    if (grantRes.granted) return `\n+ Khung Avatar: ${grantRes.frame.name}`;
-    if (grantRes.convertedDuplicate && grantRes.conversion) {
-        const c = grantRes.conversion;
-        const parts = [c.coins > 0 ? `+${c.coins} Xu` : '', c.tickets > 0 ? `+${c.tickets} Vé Gacha` : '', c.xp > 0 ? `+${c.xp} EXP` : ''].filter(Boolean);
-        return `\n+ Khung trùng (${grantRes.frame.name}) → Quy đổi ${parts.join(', ') || '0 Xu'}`;
+    try {
+        const grantRes = await grantAvatarFrameToUser(userId, frameId, sourceLabel, { skipNotification: true });
+        if (grantRes.granted) return `\n+ Khung Avatar: ${grantRes.frame.name}`;
+        if (grantRes.convertedDuplicate && grantRes.conversion) {
+            const c = grantRes.conversion;
+            const parts = [c.coins > 0 ? `+${c.coins} Xu` : '', c.tickets > 0 ? `+${c.tickets} Vé Gacha` : '', c.xp > 0 ? `+${c.xp} EXP` : ''].filter(Boolean);
+            return `\n+ Khung trùng (${grantRes.frame.name}) → Quy đổi ${parts.join(', ') || '0 Xu'}`;
+        }
+        return '';
+    } catch (error) {
+        console.error(`grantWeeklyTierFrameSuffix failed for user=${userId}, frameId=${frameId}:`, error);
+        return '';
     }
-    return '';
 }

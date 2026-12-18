@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { AvatarFrame, MysteryBox, SystemConfig, User } from '../models';
+import { AvatarFrame, BossCollection, GachaItem, MysteryBox, SystemConfig, User } from '../models';
 import type { IAvatarFrame } from '../models/AvatarFrame';
 import type { IUser } from '../models/User';
 import type {
@@ -11,13 +11,22 @@ import { AppError } from '../middleware/errorHandler';
 import { processLevelUp } from './levelService';
 import { notifyRewardReceived } from './rewardNotificationService';
 
+/** SystemConfig key storing per-rarity duplicate avatar frame conversion rewards. */
 export const DUPLICATE_CONFIG_KEY = 'avatar_frame_duplicate_config';
 
+/** Default coins/tickets/XP granted when a user receives a duplicate avatar frame. */
 export const DEFAULT_DUPLICATE_CONVERSION_CONFIG: AvatarFrameDuplicateConfigDTO = {
     common: { coins: 150, tickets: 0, xp: 50 },
     rare: { coins: 350, tickets: 1, xp: 100 },
     epic: { coins: 800, tickets: 2, xp: 250 },
     legend: { coins: 2000, tickets: 5, xp: 600 },
+};
+
+const DEFAULT_BOX_FRAME_DROP_BY_RARITY: Record<string, number> = {
+    common: 8,
+    rare: 14,
+    epic: 22,
+    legendary: 35,
 };
 
 export type CreateAvatarFrameInput = Omit<
@@ -302,12 +311,28 @@ export async function equipAvatarFrame(userId: string, frameId: string | null): 
     return { avatarFrame: updated.avatarFrame ?? null };
 }
 
-/** Sync exclusive MysteryBox linkage on an AvatarFrame (400 non-chest, 409 conflict, `$unset` when clearing). @param frameId - Frame ID @param boxId - Box ID or null @param excludeFrameDocId - Optional doc _id to exclude */
-export async function syncMysteryBoxExclusiveFrame(frameId: string, boxId: string | null, excludeFrameDocId?: string): Promise<void> {
+const syncMysteryBoxFrameDropFromFrame = async (boxId: string, frameId: string): Promise<void> => {
+    if (!MysteryBox || typeof MysteryBox.updateOne !== 'function') return;
+    const box = typeof MysteryBox.findById === 'function' ? await MysteryBox.findById(boxId) : null;
+    const existingChance = box?.frameDrop?.dropChance;
+    const defaultChance = DEFAULT_BOX_FRAME_DROP_BY_RARITY[String(box?.rarity ?? 'common').toLowerCase()] ?? 8;
+    const dropChance = typeof existingChance === 'number' && existingChance > 0 ? existingChance : defaultChance;
+    await MysteryBox.updateOne({ _id: boxId }, { $set: { frameDrop: { frameId, dropChance } } });
+};
+
+/** Sync exclusive MysteryBox linkage on an AvatarFrame (400 non-chest, 409 conflict, `$unset` when clearing). @param frameId - Frame ID @param boxId - Box ID or null @param excludeOrOptions - Optional doc _id to exclude or options */
+export async function syncMysteryBoxExclusiveFrame(
+    frameId: string,
+    boxId: string | null,
+    excludeOrOptions?: string | { excludeFrameDocId?: string; replaceBoxPriorFrame?: boolean }
+): Promise<void> {
     if (!boxId) {
         await AvatarFrame.updateOne({ frameId }, { $unset: { exclusiveBoxId: 1 } });
         return;
     }
+    const excludeFrameDocId = typeof excludeOrOptions === 'string' ? excludeOrOptions : excludeOrOptions?.excludeFrameDocId;
+    const replaceBoxPriorFrame = typeof excludeOrOptions === 'object' ? Boolean(excludeOrOptions?.replaceBoxPriorFrame) : false;
+
     if (!mongoose.Types.ObjectId.isValid(boxId)) throw new AppError(400, 'ID Rương không hợp lệ', 'INVALID_BOX_ID');
     const frame = await AvatarFrame.findOne({ frameId });
     if (!frame) throw new AppError(404, 'Không tìm thấy khung avatar', 'FRAME_NOT_FOUND');
@@ -319,7 +344,9 @@ export async function syncMysteryBoxExclusiveFrame(frameId: string, boxId: strin
     }
     const box = await MysteryBox.findById(boxId);
     if (!box) throw new AppError(404, 'Không tìm thấy Rương bí ẩn', 'BOX_NOT_FOUND');
-    await assertExclusiveBoxAvailable(boxId, frame.sourcePool, excludeFrameDocId ? { _id: { $ne: excludeFrameDocId } } : { frameId: { $ne: frameId } });
+    if (!replaceBoxPriorFrame) {
+        await assertExclusiveBoxAvailable(boxId, frame.sourcePool, excludeFrameDocId ? { _id: { $ne: excludeFrameDocId } } : { frameId: { $ne: frameId } });
+    }
     await AvatarFrame.updateOne({ _id: frame._id }, { $set: { exclusiveBoxId: boxId } });
 }
 
@@ -335,17 +362,17 @@ export async function assertMysteryBoxFrameDropAvailable(frameId: string, target
     }
 }
 
-/** Release old exclusive frames on a MysteryBox and bind the newly selected chest frame if provided. @param boxId - MysteryBox ID @param frameId - Selected chest frameId or null/undefined to clear */
+/** Bind newly selected chest frame FIRST (so failed 400/409 validation never unlinks prior frame), then release any old exclusive frames on the MysteryBox. @param boxId - MysteryBox ID @param frameId - Selected chest frameId or null/undefined to clear */
 export async function syncMysteryBoxFrameDropAssignment(boxId: string, frameId?: string | null): Promise<void> {
     if (!frameId) {
         await AvatarFrame.updateMany({ exclusiveBoxId: boxId }, { $unset: { exclusiveBoxId: 1 } });
         return;
     }
+    await syncMysteryBoxExclusiveFrame(frameId, boxId, { replaceBoxPriorFrame: true });
     await AvatarFrame.updateMany({ exclusiveBoxId: boxId, frameId: { $ne: frameId } }, { $unset: { exclusiveBoxId: 1 } });
-    await syncMysteryBoxExclusiveFrame(frameId, boxId);
 }
 
-/** Create a new AvatarFrame catalog entry, omitting exclusiveBoxId when empty. @param payload - Frame creation payload @returns Created AvatarFrameDTO */
+/** Create a new AvatarFrame catalog entry, omitting exclusiveBoxId when empty and syncing MysteryBox.frameDrop. @param payload - Frame creation payload @returns Created AvatarFrameDTO */
 export async function createAvatarFrame(payload: CreateAvatarFrameInput): Promise<AvatarFrameDTO> {
     const existing = await AvatarFrame.findOne({ frameId: payload.frameId });
     if (existing) throw new AppError(409, `Mã khung "${payload.frameId}" đã tồn tại`, 'FRAME_ID_EXISTS');
@@ -360,10 +387,11 @@ export async function createAvatarFrame(payload: CreateAvatarFrameInput): Promis
         order: rest.order ?? 0,
         ...(exclusiveBoxId ? { exclusiveBoxId } : {}),
     });
+    if (exclusiveBoxId) await syncMysteryBoxFrameDropFromFrame(exclusiveBoxId, created.frameId);
     return toFrameDTO(created);
 }
 
-/** Update an AvatarFrame entry, using `$unset` when clearing `exclusiveBoxId`. @param id - Document ObjectId @param payload - Partial update fields @returns Updated AvatarFrameDTO */
+/** Update an AvatarFrame entry, syncing MysteryBox.frameDrop and using `$unset` when clearing `exclusiveBoxId`. @param id - Document ObjectId @param payload - Partial update fields @returns Updated AvatarFrameDTO */
 export async function updateAvatarFrame(id: string, payload: UpdateAvatarFrameInput): Promise<AvatarFrameDTO> {
     if (!mongoose.Types.ObjectId.isValid(id)) throw new AppError(400, 'ID khung không hợp lệ', 'INVALID_FRAME_ID');
     const existing = await AvatarFrame.findById(id);
@@ -383,10 +411,12 @@ export async function updateAvatarFrame(id: string, payload: UpdateAvatarFrameIn
         }
     }
     let clearedBoxId: mongoose.Types.ObjectId | null = null;
+    let linkedBoxId: string | null = null;
     if (payload.exclusiveBoxId !== undefined) {
         if (payload.exclusiveBoxId) {
             await assertExclusiveBoxAvailable(payload.exclusiveBoxId, targetPool, { _id: { $ne: id } });
             setFields.exclusiveBoxId = payload.exclusiveBoxId;
+            linkedBoxId = payload.exclusiveBoxId;
             if (existing.exclusiveBoxId && String(existing.exclusiveBoxId) !== payload.exclusiveBoxId) clearedBoxId = existing.exclusiveBoxId;
         } else {
             unsetFields.exclusiveBoxId = 1;
@@ -406,17 +436,28 @@ export async function updateAvatarFrame(id: string, payload: UpdateAvatarFrameIn
     if (clearedBoxId && MysteryBox && typeof MysteryBox.updateOne === 'function') {
         await MysteryBox.updateOne({ _id: clearedBoxId, 'frameDrop.frameId': existing.frameId }, { $set: { frameDrop: null } });
     }
+    if (linkedBoxId) await syncMysteryBoxFrameDropFromFrame(linkedBoxId, updated.frameId);
     return toFrameDTO(updated);
 }
 
-/** Delete an AvatarFrame from the catalog and pull ownership/equipped references from users. @param id - Document ObjectId @returns Deleted frameId */
+/** Delete an AvatarFrame from the catalog and cascade cleanup across Users, MysteryBoxes, GachaItems, and BossCollections. @param id - Document ObjectId @returns Deleted frameId */
 export async function deleteAvatarFrame(id: string): Promise<{ deletedFrameId: string }> {
     if (!mongoose.Types.ObjectId.isValid(id)) throw new AppError(400, 'ID khung không hợp lệ', 'INVALID_FRAME_ID');
     const deleted = await AvatarFrame.findByIdAndDelete(id);
     if (!deleted) throw new AppError(404, 'Không tìm thấy khung avatar', 'FRAME_NOT_FOUND');
-    await Promise.all([
+    const tasks: Promise<unknown>[] = [
         User.updateMany({ unlockedAvatarFrames: deleted.frameId }, { $pull: { unlockedAvatarFrames: deleted.frameId } }),
         User.updateMany({ avatarFrame: deleted.frameId }, { $set: { avatarFrame: null } }),
-    ]);
+    ];
+    if (MysteryBox && typeof MysteryBox.updateMany === 'function') {
+        tasks.push(MysteryBox.updateMany({ 'frameDrop.frameId': deleted.frameId }, { $set: { frameDrop: null } }));
+    }
+    if (GachaItem && typeof GachaItem.updateMany === 'function') {
+        tasks.push(GachaItem.updateMany({ rewardFrameId: deleted.frameId }, { $unset: { rewardFrameId: 1 } }));
+    }
+    if (BossCollection && typeof BossCollection.updateMany === 'function') {
+        tasks.push(BossCollection.updateMany({ rewardFrameId: deleted.frameId }, { $unset: { rewardFrameId: 1 } }));
+    }
+    await Promise.all(tasks);
     return { deletedFrameId: deleted.frameId };
 }

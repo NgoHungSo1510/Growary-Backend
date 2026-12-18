@@ -5,6 +5,7 @@ import { createTestApp } from '../testApp';
 import { getJwtSecret } from '../../constants';
 import { User } from '../../models';
 import * as quizService from '../../services/quizService';
+import * as quizEventLifecycleService from '../../services/quizEventLifecycleService';
 import { AppError } from '../../middleware/errorHandler';
 
 jest.mock('../../models', () => ({
@@ -25,6 +26,14 @@ jest.mock('../../services/quizService', () => ({
 jest.mock('../../services/quizLeaderboardService', () => ({
     getQuizLeaderboard: jest.fn(),
 }));
+
+jest.mock('../../services/quizEventLifecycleService', () => {
+    const actual = jest.requireActual('../../services/quizEventLifecycleService');
+    return {
+        ...actual,
+        getActiveQuizEvent: jest.fn(),
+    };
+});
 
 
 describe('Integration Flow: Quiz API', () => {
@@ -145,6 +154,51 @@ describe('Integration Flow: Quiz API', () => {
             expect(res.status).toBe(200);
             expect(res.body.eventId).toBe(validObjectId);
             expect(res.body.entries).toEqual([]);
+        });
+    });
+
+    describe('GET /api/quiz/active', () => {
+        it('maps active QuizEvent through toQuizEventDTO and returns null when inactive', async () => {
+            (quizEventLifecycleService.getActiveQuizEvent as jest.Mock).mockResolvedValueOnce(null);
+            const emptyRes = await request(app)
+                .get('/api/quiz/active')
+                .set('Authorization', `Bearer ${validToken}`);
+            expect(emptyRes.status).toBe(200);
+            expect(emptyRes.body.event).toBeNull();
+
+            const boxObjectId = new mongoose.Types.ObjectId();
+            (quizEventLifecycleService.getActiveQuizEvent as jest.Mock).mockResolvedValueOnce({
+                _id: new mongoose.Types.ObjectId(validObjectId),
+                title: 'Đấu Trường Tuần',
+                description: 'Quiz tuần',
+                startTime: new Date('2026-12-14T00:00:00Z'),
+                endTime: new Date('2026-12-20T23:59:59Z'),
+                status: 'active',
+                colorBg: '#2563EB',
+                colorIcon: '#FACC15',
+                iconName: 'quiz',
+                rewardPerCorrect: 50,
+                maxAttemptsPerUser: 3,
+                attemptCooldownHours: 24,
+                questionsPerAttempt: 5,
+                isWeekly: true,
+                isDistributed: false,
+                distributedAt: null,
+                pausedAt: null,
+                weeklyRewards: {
+                    top1: { box: { boxId: boxObjectId, name: 'Rương Sử Thi', rarity: 'epic' }, coins: 1500, xp: 500, tickets: 3, frame: null },
+                    top2: { box: { boxId: boxObjectId, name: 'Rương Lam', rarity: 'rare' }, coins: 900, xp: 250, tickets: 1, frame: null },
+                    top3: { box: { boxId: boxObjectId, name: 'Rương Gỗ', rarity: 'common' }, coins: 500, xp: 100, tickets: 0, frame: null },
+                },
+            });
+
+            const activeRes = await request(app)
+                .get('/api/quiz/active')
+                .set('Authorization', `Bearer ${validToken}`);
+            expect(activeRes.status).toBe(200);
+            expect(activeRes.body.event._id).toBe(validObjectId);
+            expect(activeRes.body.event.startTime).toBe('2026-12-14T00:00:00.000Z');
+            expect(activeRes.body.event.weeklyRewards.top1.box.boxId).toBe(boxObjectId.toString());
         });
     });
 });

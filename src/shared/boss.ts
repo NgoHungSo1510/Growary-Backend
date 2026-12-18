@@ -77,6 +77,8 @@ export interface BossCollectionWithProgress {
         bonusTickets: number;
         month?: number;
         year?: number;
+        rewardFrameId?: string | null;
+        rewardFrame?: AvatarFrameDTO | null;
     };
     bosses: CollectionCharacterItem[];
     userProgress: {

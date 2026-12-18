@@ -76,6 +76,8 @@ export const register = async (req: Request, res: Response): Promise<void> => {
                 email: user.email,
                 role: user.role,
                 currentPoints: user.currentPoints,
+                avatarFrame: user.avatarFrame ?? null,
+                unlockedAvatarFrames: user.unlockedAvatarFrames ?? [],
             },
         });
     } catch (error) {
@@ -118,6 +120,8 @@ export const login = async (req: Request, res: Response): Promise<void> => {
                 username: user.username,
                 email: user.email,
                 role: user.role,
+                avatarFrame: user.avatarFrame ?? null,
+                unlockedAvatarFrames: user.unlockedAvatarFrames ?? [],
                 coins: user.coins ?? 0,
                 currentPoints: user.currentPoints,
                 totalPointsEarned: user.totalPointsEarned,
