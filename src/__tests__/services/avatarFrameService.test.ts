@@ -277,6 +277,22 @@ describe('avatarFrameService & avatarFrameValidator (V3.3 Task 2)', () => {
                 { $set: { frameDrop: null } }
             );
         });
+
+        it('$unsets badgeIcon and themeTag on updateAvatarFrame when passed null or empty string', async () => {
+            (AvatarFrame.findById as jest.Mock).mockResolvedValue(
+                makeFrame({ _id: frameDocId, frameId: 'frame_clear_meta', badgeIcon: '👑', themeTag: 'royal' })
+            );
+            (AvatarFrame.findByIdAndUpdate as jest.Mock).mockResolvedValue(
+                makeFrame({ _id: frameDocId, frameId: 'frame_clear_meta' })
+            );
+
+            await updateAvatarFrame(frameDocId, { badgeIcon: null, themeTag: '   ' });
+            expect(AvatarFrame.findByIdAndUpdate).toHaveBeenCalledWith(
+                frameDocId,
+                { $unset: { badgeIcon: 1, themeTag: 1 } },
+                expect.objectContaining({ new: true, runValidators: true })
+            );
+        });
     });
 
     describe('equipAvatarFrame, adminGrantAvatarFrame & revokeAvatarFrameFromUser', () => {
@@ -432,6 +448,13 @@ describe('avatarFrameService & avatarFrameValidator (V3.3 Task 2)', () => {
                     colors: ['#3B82F6', '#FACC15'],
                 }).success
             ).toBe(false);
+
+            expect(
+                updateAvatarFrameSchema.safeParse({
+                    badgeIcon: null,
+                    themeTag: '',
+                }).success
+            ).toBe(true);
         });
     });
 });

@@ -25,7 +25,10 @@ export type CreateAvatarFrameInput = Omit<
     '_id' | 'exclusiveBoxName' | 'ownerCount' | 'ownerPercent' | 'isOwned' | 'description' | 'animationType' | 'isActive' | 'order'
 > & { description?: string; animationType?: AvatarFrameDTO['animationType']; isActive?: boolean; order?: number };
 
-export type UpdateAvatarFrameInput = Partial<Omit<CreateAvatarFrameInput, 'frameId'>>;
+export type UpdateAvatarFrameInput = Partial<Omit<CreateAvatarFrameInput, 'frameId' | 'badgeIcon' | 'themeTag'>> & {
+    badgeIcon?: string | null;
+    themeTag?: string | null;
+};
 
 const normalizeReward = (
     raw: Partial<AvatarFrameConversionRewardDTO> | undefined,
@@ -343,8 +346,15 @@ export async function updateAvatarFrame(id: string, payload: UpdateAvatarFrameIn
     const targetPool = payload.sourcePool ?? existing.sourcePool;
     const setFields: Record<string, unknown> = {};
     const unsetFields: Record<string, 1> = {};
-    for (const key of ['name', 'description', 'rarity', 'sourcePool', 'visualMode', 'colors', 'animationType', 'badgeIcon', 'themeTag', 'isActive', 'order'] as const) {
+    for (const key of ['name', 'description', 'rarity', 'sourcePool', 'visualMode', 'colors', 'animationType', 'isActive', 'order'] as const) {
         if (payload[key] !== undefined) setFields[key] = payload[key];
+    }
+    for (const key of ['badgeIcon', 'themeTag'] as const) {
+        if (payload[key] !== undefined) {
+            const trimmed = typeof payload[key] === 'string' ? payload[key].trim() : '';
+            if (trimmed) setFields[key] = trimmed;
+            else unsetFields[key] = 1;
+        }
     }
     let clearedBoxId: mongoose.Types.ObjectId | null = null;
     if (payload.exclusiveBoxId !== undefined) {
