@@ -305,7 +305,7 @@ describe('Chest 1-1 FrameDrop, Bidirectional Sync & Delete Cascade', () => {
             );
         });
 
-        it('validates & updates AvatarFrame FIRST inside syncMysteryBoxFrameDropAssignment before unsetting prior box frame', async () => {
+        it('validates target frame with zero writes, then $unsets prior box frame strictly BEFORE $set new exclusiveBoxId', async () => {
             (AvatarFrame.findOne as jest.Mock).mockResolvedValueOnce({
                 _id: frameDocId,
                 frameId: 'frame_gacha_bad',
@@ -318,6 +318,21 @@ describe('Chest 1-1 FrameDrop, Bidirectional Sync & Delete Cascade', () => {
                 code: 'INVALID_FRAME_POOL',
             });
             expect(AvatarFrame.updateMany).not.toHaveBeenCalled();
+            expect(AvatarFrame.updateOne).not.toHaveBeenCalled();
+
+            (AvatarFrame.findOne as jest.Mock).mockResolvedValueOnce({
+                _id: frameDocId,
+                frameId: 'frame_chest_taken',
+                name: 'Khung Rương Khác',
+                sourcePool: 'chest',
+                exclusiveBoxId: new Types.ObjectId(otherBoxId),
+            });
+            await expect(syncMysteryBoxFrameDropAssignment(boxId, 'frame_chest_taken')).rejects.toMatchObject({
+                statusCode: 409,
+                code: 'EXCLUSIVE_BOX_CONFLICT',
+            });
+            expect(AvatarFrame.updateMany).not.toHaveBeenCalled();
+            expect(AvatarFrame.updateOne).not.toHaveBeenCalled();
 
             (AvatarFrame.findOne as jest.Mock).mockResolvedValueOnce({
                 _id: frameDocId,
@@ -326,22 +341,22 @@ describe('Chest 1-1 FrameDrop, Bidirectional Sync & Delete Cascade', () => {
                 sourcePool: 'chest',
             });
             (MysteryBox.findById as jest.Mock).mockResolvedValueOnce({ _id: boxId, name: 'Rương Test' });
-            (AvatarFrame.updateOne as jest.Mock).mockResolvedValueOnce({ modifiedCount: 1 });
             (AvatarFrame.updateMany as jest.Mock).mockResolvedValueOnce({ modifiedCount: 1 });
+            (AvatarFrame.updateOne as jest.Mock).mockResolvedValueOnce({ modifiedCount: 1 });
 
             await syncMysteryBoxFrameDropAssignment(boxId, 'frame_chest_new');
 
-            expect(AvatarFrame.updateOne).toHaveBeenCalledWith(
-                { _id: frameDocId },
-                { $set: { exclusiveBoxId: boxId } }
-            );
             expect(AvatarFrame.updateMany).toHaveBeenCalledWith(
                 { exclusiveBoxId: boxId, frameId: { $ne: 'frame_chest_new' } },
                 { $unset: { exclusiveBoxId: 1 } }
             );
-            const updateOneOrder = (AvatarFrame.updateOne as jest.Mock).mock.invocationCallOrder[0];
+            expect(AvatarFrame.updateOne).toHaveBeenCalledWith(
+                { _id: frameDocId },
+                { $set: { exclusiveBoxId: boxId } }
+            );
             const updateManyOrder = (AvatarFrame.updateMany as jest.Mock).mock.invocationCallOrder[0];
-            expect(updateOneOrder).toBeLessThan(updateManyOrder);
+            const updateOneOrder = (AvatarFrame.updateOne as jest.Mock).mock.invocationCallOrder[0];
+            expect(updateManyOrder).toBeLessThan(updateOneOrder);
         });
 
         it('deleteAvatarFrame cascades cleanup across User, MysteryBox, GachaItem, and BossCollection', async () => {

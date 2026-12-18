@@ -344,7 +344,9 @@ export async function syncMysteryBoxExclusiveFrame(
     }
     const box = await MysteryBox.findById(boxId);
     if (!box) throw new AppError(404, 'Không tìm thấy Rương bí ẩn', 'BOX_NOT_FOUND');
-    if (!replaceBoxPriorFrame) {
+    if (replaceBoxPriorFrame) {
+        await AvatarFrame.updateMany({ exclusiveBoxId: boxId, frameId: { $ne: frameId } }, { $unset: { exclusiveBoxId: 1 } });
+    } else {
         await assertExclusiveBoxAvailable(boxId, frame.sourcePool, excludeFrameDocId ? { _id: { $ne: excludeFrameDocId } } : { frameId: { $ne: frameId } });
     }
     await AvatarFrame.updateOne({ _id: frame._id }, { $set: { exclusiveBoxId: boxId } });
@@ -362,14 +364,13 @@ export async function assertMysteryBoxFrameDropAvailable(frameId: string, target
     }
 }
 
-/** Bind newly selected chest frame FIRST (so failed 400/409 validation never unlinks prior frame), then release any old exclusive frames on the MysteryBox. @param boxId - MysteryBox ID @param frameId - Selected chest frameId or null/undefined to clear */
+/** Validate target chest frame with zero writes, unset any prior frame on the box first (avoiding E11000), then set the new exclusiveBoxId. @param boxId - MysteryBox ID @param frameId - Selected chest frameId or null/undefined to clear */
 export async function syncMysteryBoxFrameDropAssignment(boxId: string, frameId?: string | null): Promise<void> {
     if (!frameId) {
         await AvatarFrame.updateMany({ exclusiveBoxId: boxId }, { $unset: { exclusiveBoxId: 1 } });
         return;
     }
     await syncMysteryBoxExclusiveFrame(frameId, boxId, { replaceBoxPriorFrame: true });
-    await AvatarFrame.updateMany({ exclusiveBoxId: boxId, frameId: { $ne: frameId } }, { $unset: { exclusiveBoxId: 1 } });
 }
 
 /** Create a new AvatarFrame catalog entry, omitting exclusiveBoxId when empty and syncing MysteryBox.frameDrop. @param payload - Frame creation payload @returns Created AvatarFrameDTO */
