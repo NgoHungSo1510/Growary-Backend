@@ -69,15 +69,22 @@ export async function grantPassRewards(
     rewards: PassReward[]
 ): Promise<PassGrantedRewards> {
     const granted = emptyGranted(rewards.length);
-    let totalXp = 0;
+    let pendingCoins = 0;
+    let pendingTickets = 0;
+    let pendingXp = 0;
 
     for (const reward of rewards) {
-        if (reward.type === 'coins') granted.coins += reward.amount;
-        else if (reward.type === 'gacha_ticket') granted.gachaTickets += reward.amount;
-        else if (reward.type === 'xp') {
-            totalXp += reward.amount;
+        if (reward.type === 'coins') {
+            granted.coins += reward.amount;
+            pendingCoins += reward.amount;
+        } else if (reward.type === 'gacha_ticket') {
+            granted.gachaTickets += reward.amount;
+            pendingTickets += reward.amount;
+        } else if (reward.type === 'xp') {
+            pendingXp += reward.amount;
             granted.xp += reward.amount;
         } else if (reward.type === 'avatar_frame' && reward.frameId) {
+            // grantAvatarFrameToUser already credits duplicate conversion rewards to User in DB
             const frameRes = await grantAvatarFrameToUser(userId, reward.frameId, 'Sổ Sứ Mệnh', {
                 skipNotification: true,
             });
@@ -86,7 +93,6 @@ export async function grantPassRewards(
             } else if (frameRes.conversion) {
                 granted.coins += frameRes.conversion.coins;
                 granted.gachaTickets += frameRes.conversion.tickets;
-                totalXp += frameRes.conversion.xp;
                 granted.xp += frameRes.conversion.xp;
             }
         } else if (reward.type === 'mystery_box') {
@@ -98,25 +104,25 @@ export async function grantPassRewards(
                 await addMysteryBoxToInventory(userId, box._id, reward.amount);
                 granted.mysteryBoxes += reward.amount;
             } else {
-                granted.coins += reward.amount * FALLBACK_BOX_COINS[rarity];
+                const fallbackCoins = reward.amount * FALLBACK_BOX_COINS[rarity];
+                granted.coins += fallbackCoins;
+                pendingCoins += fallbackCoins;
             }
         }
     }
 
     const incFields: Record<string, number> = {};
-    if (granted.coins > 0) incFields.coins = granted.coins;
-    if (granted.gachaTickets > 0) incFields.gachaTickets = granted.gachaTickets;
+    if (pendingCoins > 0) incFields.coins = pendingCoins;
+    if (pendingTickets > 0) incFields.gachaTickets = pendingTickets;
 
-    const updateDoc: Record<string, unknown> = {};
-    if (Object.keys(incFields).length > 0) updateDoc.$inc = incFields;
-    if (Object.keys(updateDoc).length > 0) await User.findByIdAndUpdate(userId, updateDoc);
+    if (Object.keys(incFields).length > 0) await User.findByIdAndUpdate(userId, { $inc: incFields });
 
-    if (totalXp > 0) {
+    if (pendingXp > 0) {
         const user = await User.findById(userId);
         if (user) {
-            user.currentPoints = (user.currentPoints ?? 0) + totalXp;
-            user.totalPointsEarned = (user.totalPointsEarned ?? 0) + totalXp;
-            await processLevelUp(user, totalXp);
+            user.currentPoints = (user.currentPoints ?? 0) + pendingXp;
+            user.totalPointsEarned = (user.totalPointsEarned ?? 0) + pendingXp;
+            await processLevelUp(user, pendingXp);
             await user.save();
         }
     }

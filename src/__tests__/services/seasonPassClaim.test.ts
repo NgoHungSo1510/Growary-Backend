@@ -31,7 +31,7 @@ jest.mock('../../services/seasonPassProgressionService', () => ({
     awardPassXp: jest.fn(),
 }));
 
-import { SeasonPass, UserPassProgress, User, MysteryBox, UserInventory } from '../../models';
+import { SeasonPass, UserPassProgress, User, MysteryBox, UserInventory, AvatarFrame, SystemConfig } from '../../models';
 import { processLevelUp } from '../../services/levelService';
 import { awardPassXp } from '../../services/seasonPassProgressionService';
 
@@ -287,6 +287,42 @@ describe('seasonPassClaimService', () => {
         (User.findByIdAndUpdate as jest.Mock).mockResolvedValue({ avatarFrame: 'frame_season_1_elite' });
         const equipped = await equipAvatarFrame(userId, 'frame_season_1_elite');
         expect(equipped.avatarFrame).toBe('frame_season_1_elite');
+    });
+
+    it('grantPassRewards pays duplicate avatar_frame conversion exactly once (no double payout)', async () => {
+        (AvatarFrame.findOne as jest.Mock).mockResolvedValue({
+            frameId: 'frame_season_1_elite',
+            name: 'Tinh Anh Mùa 1',
+            rarity: 'epic',
+            sourcePool: 'season_pass',
+            visualMode: 'themed',
+            colors: ['#F59E0B', '#6366F1', '#EC4899'],
+        });
+        (SystemConfig.findOne as jest.Mock).mockResolvedValue(null);
+        (User.findOneAndUpdate as jest.Mock).mockResolvedValueOnce(null); // duplicate frame
+
+        const saveMock = jest.fn().mockResolvedValue(true);
+        const userDoc = { _id: userId, xp: 0, level: 2, coins: 0, gachaTickets: 0, save: saveMock };
+        (User.findById as jest.Mock)
+            .mockReturnValueOnce({ select: jest.fn().mockResolvedValue({ _id: userId }) })
+            .mockResolvedValueOnce(userDoc);
+        (User.findByIdAndUpdate as jest.Mock).mockResolvedValue(userDoc);
+
+        const granted = await grantPassRewards(userId, [
+            { type: 'avatar_frame', amount: 1, label: 'Khung Tinh Anh', frameId: 'frame_season_1_elite' },
+        ]);
+
+        expect(granted.avatarFrameIds).toEqual([]);
+        expect(granted.coins).toBe(800);
+        expect(granted.gachaTickets).toBe(2);
+        expect(granted.xp).toBe(250);
+        expect(User.findByIdAndUpdate).toHaveBeenCalledTimes(1);
+        expect(User.findByIdAndUpdate).toHaveBeenCalledWith(userId, {
+            $inc: { coins: 800, gachaTickets: 2, currentPoints: 250, totalPointsEarned: 250 },
+        });
+        expect(processLevelUp).toHaveBeenCalledTimes(1);
+        expect(processLevelUp).toHaveBeenCalledWith(userDoc, 250);
+        expect(saveMock).toHaveBeenCalledTimes(1);
     });
 });
 

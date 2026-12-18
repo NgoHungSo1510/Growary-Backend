@@ -81,13 +81,8 @@ const buildFallbackFrameDTO = (frameId: string): AvatarFrameDTO => ({
 
 const resolveUserByIdOrEmail = async (userIdOrEmail: string): Promise<IUser> => {
     const trimmed = userIdOrEmail.trim();
-    if (mongoose.Types.ObjectId.isValid(trimmed)) {
-        const byId = await User.findById(trimmed);
-        if (byId) return byId;
-    }
-    const byIdentity = await User.findOne({
-        $or: [{ email: trimmed.toLowerCase() }, { username: new RegExp(`^${escapeRegex(trimmed)}$`, 'i') }],
-    });
+    if (mongoose.Types.ObjectId.isValid(trimmed)) { const byId = await User.findById(trimmed); if (byId) return byId; }
+    const byIdentity = await User.findOne({ $or: [{ email: trimmed.toLowerCase() }, { username: new RegExp(`^${escapeRegex(trimmed)}$`, 'i') }] });
     if (!byIdentity) throw new AppError(404, `Không tìm thấy người dùng "${trimmed}"`, 'USER_NOT_FOUND');
     return byIdentity;
 };
@@ -284,11 +279,9 @@ export async function revokeAvatarFrameFromUser(params: {
     frameId: string;
 }): Promise<{ user: { _id: string; username: string; email: string }; frameId: string; unequipped: boolean }> {
     const user = await resolveUserByIdOrEmail(params.userIdOrEmail);
-    const wasEquipped = user.avatarFrame === params.frameId;
-    const updateDoc: Record<string, unknown> = { $pull: { unlockedAvatarFrames: params.frameId } };
-    if (wasEquipped) updateDoc.$set = { avatarFrame: null };
-    await User.findByIdAndUpdate(user._id, updateDoc);
-    return { user: { _id: String(user._id), username: user.username, email: user.email }, frameId: params.frameId, unequipped: wasEquipped };
+    await User.updateOne({ _id: user._id }, { $pull: { unlockedAvatarFrames: params.frameId } });
+    const unequipRes = await User.updateOne({ _id: user._id, avatarFrame: params.frameId }, { $set: { avatarFrame: null } });
+    return { user: { _id: String(user._id), username: user.username, email: user.email }, frameId: params.frameId, unequipped: (unequipRes?.modifiedCount ?? 0) > 0 };
 }
 
 /** Equip an unlocked avatar frame for a user, or pass `null` to unequip. @param userId - User ID @param frameId - Frame ID or null @returns Updated avatarFrame */
@@ -353,20 +346,30 @@ export async function updateAvatarFrame(id: string, payload: UpdateAvatarFrameIn
     for (const key of ['name', 'description', 'rarity', 'sourcePool', 'visualMode', 'colors', 'animationType', 'badgeIcon', 'themeTag', 'isActive', 'order'] as const) {
         if (payload[key] !== undefined) setFields[key] = payload[key];
     }
+    let clearedBoxId: mongoose.Types.ObjectId | null = null;
     if (payload.exclusiveBoxId !== undefined) {
         if (payload.exclusiveBoxId) {
             await assertExclusiveBoxAvailable(payload.exclusiveBoxId, targetPool, { _id: { $ne: id } });
             setFields.exclusiveBoxId = payload.exclusiveBoxId;
+            if (existing.exclusiveBoxId && String(existing.exclusiveBoxId) !== payload.exclusiveBoxId) clearedBoxId = existing.exclusiveBoxId;
         } else {
             unsetFields.exclusiveBoxId = 1;
+            if (existing.exclusiveBoxId) clearedBoxId = existing.exclusiveBoxId;
         }
+    } else if (targetPool !== 'chest' && existing.exclusiveBoxId) {
+        unsetFields.exclusiveBoxId = 1;
+        clearedBoxId = existing.exclusiveBoxId;
     }
+
     const updateOp: Record<string, unknown> = {};
     if (Object.keys(setFields).length > 0) updateOp.$set = setFields;
     if (Object.keys(unsetFields).length > 0) updateOp.$unset = unsetFields;
 
     const updated = await AvatarFrame.findByIdAndUpdate(id, updateOp, { new: true, runValidators: true });
     if (!updated) throw new AppError(404, 'Không tìm thấy khung avatar', 'FRAME_NOT_FOUND');
+    if (clearedBoxId && MysteryBox && typeof MysteryBox.updateOne === 'function') {
+        await MysteryBox.updateOne({ _id: clearedBoxId, 'frameDrop.frameId': existing.frameId }, { $set: { frameDrop: null } });
+    }
     return toFrameDTO(updated);
 }
 

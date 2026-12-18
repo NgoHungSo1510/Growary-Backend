@@ -11,13 +11,15 @@ const sourcePoolEnum = z.enum(['chest', 'gacha', 'event', 'season_pass']);
 const visualModeEnum = z.enum(['solid', 'split', 'themed', 'animated']);
 const animationTypeEnum = z.enum(['none', 'spin', 'pulse', 'shimmer']);
 
-const optionalBoxIdSchema = z
-    .string()
-    .trim()
-    .min(1)
-    .refine((val) => mongoose.Types.ObjectId.isValid(val), 'exclusiveBoxId không hợp lệ')
-    .nullable()
-    .optional();
+const optionalBoxIdSchema = z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+    z
+        .string()
+        .trim()
+        .refine((val) => mongoose.Types.ObjectId.isValid(val), 'exclusiveBoxId không hợp lệ')
+        .nullable()
+        .optional()
+);
 
 /** Validation schema for equipping or clearing the user's active avatar frame. */
 export const equipAvatarFrameSchema = z.object({
@@ -54,18 +56,18 @@ export const createAvatarFrameSchema = z
         order: z.number().int().min(0).max(9999).optional().default(0),
     })
     .superRefine((data, ctx) => {
-        if ((data.visualMode === 'split' || data.rarity === 'rare') && data.visualMode === 'split' && data.colors.length < 2) {
+        if ((data.visualMode === 'split' || data.rarity === 'rare') && data.colors.length < 2) {
             ctx.addIssue({
                 code: z.ZodIssueCode.custom,
                 path: ['colors'],
                 message: 'Khung split (Rare) cần ít nhất 2 màu HEX',
             });
         }
-        if (data.visualMode === 'themed' && data.colors.length < 2) {
+        if (data.visualMode === 'themed' && data.colors.length < 3) {
             ctx.addIssue({
                 code: z.ZodIssueCode.custom,
                 path: ['colors'],
-                message: 'Khung themed cần ít nhất 2 màu HEX',
+                message: 'Khung themed cần ít nhất 3 màu HEX',
             });
         }
     });
@@ -87,11 +89,18 @@ export const updateAvatarFrameSchema = z
         order: z.number().int().min(0).max(9999).optional(),
     })
     .superRefine((data, ctx) => {
-        if (data.visualMode === 'split' && data.colors && data.colors.length < 2) {
+        if ((data.visualMode === 'split' || data.rarity === 'rare') && data.colors && data.colors.length < 2) {
             ctx.addIssue({
                 code: z.ZodIssueCode.custom,
                 path: ['colors'],
                 message: 'Khung split (Rare) cần ít nhất 2 màu HEX',
+            });
+        }
+        if (data.visualMode === 'themed' && data.colors && data.colors.length < 3) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ['colors'],
+                message: 'Khung themed cần ít nhất 3 màu HEX',
             });
         }
     });

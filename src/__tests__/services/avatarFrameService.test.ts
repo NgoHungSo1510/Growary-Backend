@@ -14,6 +14,7 @@ import {
 } from '../../services/avatarFrameService';
 import {
     createAvatarFrameSchema,
+    updateAvatarFrameSchema,
     updateDuplicateConfigSchema,
     adminFrameActionSchema,
     equipAvatarFrameSchema,
@@ -34,6 +35,7 @@ jest.mock('../../models', () => ({
         findOne: jest.fn(),
         findByIdAndUpdate: jest.fn(),
         findOneAndUpdate: jest.fn(),
+        updateOne: jest.fn(),
         updateMany: jest.fn(),
         countDocuments: jest.fn(),
         aggregate: jest.fn(),
@@ -41,6 +43,7 @@ jest.mock('../../models', () => ({
     MysteryBox: {
         findById: jest.fn(),
         find: jest.fn(),
+        updateOne: jest.fn(),
     },
     SystemConfig: {
         findOne: jest.fn(),
@@ -251,6 +254,28 @@ describe('avatarFrameService & avatarFrameValidator (V3.3 Task 2)', () => {
                 expect.objectContaining({ $unset: { exclusiveBoxId: 1 } }),
                 expect.any(Object)
             );
+            expect(MysteryBox.updateOne).toHaveBeenCalledWith(
+                { _id: boxId, 'frameDrop.frameId': 'frame_event_1_test' },
+                { $set: { frameDrop: null } }
+            );
+
+            jest.clearAllMocks();
+            (AvatarFrame.findById as jest.Mock).mockResolvedValue(
+                makeFrame({ _id: frameDocId, frameId: 'frame_chest_moved', sourcePool: 'chest', exclusiveBoxId: boxId })
+            );
+            (AvatarFrame.findByIdAndUpdate as jest.Mock).mockResolvedValue(
+                makeFrame({ _id: frameDocId, frameId: 'frame_chest_moved', sourcePool: 'event' })
+            );
+            await updateAvatarFrame(frameDocId, { sourcePool: 'event' });
+            expect(AvatarFrame.findByIdAndUpdate).toHaveBeenCalledWith(
+                frameDocId,
+                expect.objectContaining({ $unset: { exclusiveBoxId: 1 } }),
+                expect.any(Object)
+            );
+            expect(MysteryBox.updateOne).toHaveBeenCalledWith(
+                { _id: boxId, 'frameDrop.frameId': 'frame_chest_moved' },
+                { $set: { frameDrop: null } }
+            );
         });
     });
 
@@ -297,16 +322,24 @@ describe('avatarFrameService & avatarFrameValidator (V3.3 Task 2)', () => {
             });
             expect(grantRes.result.granted).toBe(true);
 
-            (User.findByIdAndUpdate as jest.Mock).mockResolvedValue({ ...targetUser, avatarFrame: null });
+            (User.updateOne as jest.Mock)
+                .mockResolvedValueOnce({ modifiedCount: 1 })
+                .mockResolvedValueOnce({ modifiedCount: 1 });
             const revokeRes = await revokeAvatarFrameFromUser({
                 userIdOrEmail: 'test123@gmail.com',
                 frameId: 'frame_event_1_test',
             });
             expect(revokeRes.unequipped).toBe(true);
-            expect(User.findByIdAndUpdate).toHaveBeenCalledWith(userId, {
-                $pull: { unlockedAvatarFrames: 'frame_event_1_test' },
-                $set: { avatarFrame: null },
-            });
+            expect(User.updateOne).toHaveBeenNthCalledWith(
+                1,
+                { _id: userId },
+                { $pull: { unlockedAvatarFrames: 'frame_event_1_test' } }
+            );
+            expect(User.updateOne).toHaveBeenNthCalledWith(
+                2,
+                { _id: userId, avatarFrame: 'frame_event_1_test' },
+                { $set: { avatarFrame: null } }
+            );
         });
 
         it('gets and updates duplicate conversion config', async () => {
@@ -378,6 +411,27 @@ describe('avatarFrameService & avatarFrameValidator (V3.3 Task 2)', () => {
             expect(
                 equipAvatarFrameSchema.safeParse({ frameId: null }).success
             ).toBe(true);
+
+            const emptyBoxParsed = createAvatarFrameSchema.safeParse({
+                frameId: 'good_empty_box',
+                name: 'Sắc Lam Ngọc',
+                rarity: 'common',
+                sourcePool: 'event',
+                visualMode: 'solid',
+                colors: ['#3B82F6'],
+                exclusiveBoxId: '',
+            });
+            expect(emptyBoxParsed.success).toBe(true);
+            if (emptyBoxParsed.success) {
+                expect(emptyBoxParsed.data.exclusiveBoxId).toBeNull();
+            }
+
+            expect(
+                updateAvatarFrameSchema.safeParse({
+                    visualMode: 'themed',
+                    colors: ['#3B82F6', '#FACC15'],
+                }).success
+            ).toBe(false);
         });
     });
 });
