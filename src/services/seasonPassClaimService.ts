@@ -10,44 +10,22 @@ import type {
 } from '../shared/seasonPass';
 import { AppError } from '../middleware/errorHandler';
 import { processLevelUp } from './levelService';
-import {
-    PASS_ELITE_BONUS_XP,
-    PASS_ELITE_FREE_VIP_TIER,
-    PASS_ELITE_UNLOCK_COST,
-    calculateLevelMetrics,
-    canWithdrawVaultAt,
-    getSeasonRankInfo,
-} from '../utils/seasonPassConfig';
-import {
-    ensureUserPassProgress,
-    getCurrentSeasonPass,
-    toProgressDTO,
-} from './seasonPassService';
+import { PASS_ELITE_BONUS_XP, PASS_ELITE_FREE_VIP_TIER, PASS_ELITE_UNLOCK_COST, calculateLevelMetrics, canWithdrawVaultAt, getSeasonRankInfo } from '../utils/seasonPassConfig';
+import { ensureUserPassProgress, getCurrentSeasonPass, toProgressDTO } from './seasonPassService';
 import { awardPassXp } from './seasonPassProgressionService';
 import { recordCoinSpending } from './vipService';
 import { notifyRewardReceived } from './rewardNotificationService';
+import { equipAvatarFrame, grantAvatarFrameToUser } from './avatarFrameService';
 
 const sendPassRewardNotice = (userId: string, title: string, g: PassGrantedRewards): Promise<void> => {
     const parts = [g.coins > 0 ? `+${g.coins} Xu` : '', g.xp > 0 ? `+${g.xp} XP` : '', g.gachaTickets > 0 ? `+${g.gachaTickets} Vé` : '', g.mysteryBoxes > 0 ? `+${g.mysteryBoxes} Rương` : '', g.passXpAdded > 0 ? `+${g.passXpAdded} Pass XP` : '', g.avatarFrameIds.length > 0 ? `+Khung Avatar` : ''].filter(Boolean);
     return notifyRewardReceived({ userId, title, message: parts.length > 0 ? `Nhận: ${parts.join(', ')}.` : title });
 };
 
-const FALLBACK_BOX_COINS: Record<PassBoxRarity, number> = {
-    common: 50,
-    rare: 100,
-    epic: 150,
-    legendary: 250,
-};
+const FALLBACK_BOX_COINS: Record<PassBoxRarity, number> = { common: 50, rare: 100, epic: 150, legendary: 250 };
 
 const emptyGranted = (claimedCount = 0): PassGrantedRewards => ({
-    coins: 0,
-    xp: 0,
-    gachaTickets: 0,
-    mysteryBoxes: 0,
-    avatarFrameIds: [],
-    passXpAdded: 0,
-    vaultCoinsAdded: 0,
-    claimedCount,
+    coins: 0, xp: 0, gachaTickets: 0, mysteryBoxes: 0, avatarFrameIds: [], passXpAdded: 0, vaultCoinsAdded: 0, claimedCount,
 });
 
 const buildActionResponse = (
@@ -100,7 +78,17 @@ export async function grantPassRewards(
             totalXp += reward.amount;
             granted.xp += reward.amount;
         } else if (reward.type === 'avatar_frame' && reward.frameId) {
-            granted.avatarFrameIds.push(reward.frameId);
+            const frameRes = await grantAvatarFrameToUser(userId, reward.frameId, 'Sổ Sứ Mệnh', {
+                skipNotification: true,
+            });
+            if (frameRes.granted) {
+                granted.avatarFrameIds.push(reward.frameId);
+            } else if (frameRes.conversion) {
+                granted.coins += frameRes.conversion.coins;
+                granted.gachaTickets += frameRes.conversion.tickets;
+                totalXp += frameRes.conversion.xp;
+                granted.xp += frameRes.conversion.xp;
+            }
         } else if (reward.type === 'mystery_box') {
             const rarity: PassBoxRarity = reward.boxRarity ?? 'common';
             const box = reward.boxId
@@ -121,10 +109,6 @@ export async function grantPassRewards(
 
     const updateDoc: Record<string, unknown> = {};
     if (Object.keys(incFields).length > 0) updateDoc.$inc = incFields;
-    if (granted.avatarFrameIds.length > 0) {
-        updateDoc.$addToSet = { unlockedAvatarFrames: { $each: granted.avatarFrameIds } };
-        updateDoc.$set = { avatarFrame: granted.avatarFrameIds[granted.avatarFrameIds.length - 1] };
-    }
     if (Object.keys(updateDoc).length > 0) await User.findByIdAndUpdate(userId, updateDoc);
 
     if (totalXp > 0) {
@@ -393,30 +377,5 @@ export async function withdrawVault(
     };
 }
 
-/** Equip an unlocked seasonal avatar frame (or pass `null` to unequip). */
-export async function equipAvatarFrame(
-    userId: string,
-    frameId: string | null
-): Promise<{ avatarFrame: string | null }> {
-    if (frameId !== null) {
-        const user = await User.findById(userId);
-        if (!user) {
-            throw new AppError(404, 'Không tìm thấy người dùng', 'USER_NOT_FOUND');
-        }
-        const unlocked = user.unlockedAvatarFrames ?? [];
-        if (!unlocked.includes(frameId)) {
-            throw new AppError(403, 'Bạn chưa mở khóa khung avatar này', 'FRAME_LOCKED');
-        }
-    }
-
-    const updated = await User.findByIdAndUpdate(
-        userId,
-        { $set: { avatarFrame: frameId } },
-        { new: true }
-    );
-    if (!updated) {
-        throw new AppError(404, 'Không tìm thấy người dùng', 'USER_NOT_FOUND');
-    }
-    return { avatarFrame: updated.avatarFrame ?? null };
-}
+export { equipAvatarFrame };
 

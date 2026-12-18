@@ -9,6 +9,7 @@ import gachaRoutes from '../routes/gacha';
 import quizRoutes from '../routes/quiz';
 import seasonPassRoutes from '../routes/seasonPass';
 import streakRoutes from '../routes/streak';
+import avatarFrameRoutes from '../routes/avatarFrames';
 
 export const createTestApp = () => {
     const app = express();
@@ -22,6 +23,7 @@ export const createTestApp = () => {
     app.use('/api/quiz', quizRoutes);
     app.use('/api/season-pass', seasonPassRoutes);
     app.use('/api/streak', streakRoutes);
+    app.use('/api/avatar-frames', avatarFrameRoutes);
     app.use(errorHandler);
     return app;
 };

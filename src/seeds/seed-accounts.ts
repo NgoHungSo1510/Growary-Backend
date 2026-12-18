@@ -73,6 +73,44 @@ export async function seedAccounts(disconnect = false): Promise<void> {
     );
     console.log('👤 Test user seeded: test@growary.vn / admin123');
 
+    // QA User account test123@gmail.com / test123 (non-destructive on re-run)
+    const qaUserPass = await bcrypt.hash('test123', salt);
+    await usersCol.updateOne(
+        { email: 'test123@gmail.com' },
+        {
+            $set: {
+                email: 'test123@gmail.com',
+                username: 'test123',
+                role: 'user',
+                settings: { pushNotifications: true, timezone: 'Asia/Ho_Chi_Minh' },
+                avatar: 'https://cdn3d.iconscout.com/3d/premium/thumb/cute-robot-waving-hand-6332707-5209353.png',
+                updatedAt: new Date(),
+            },
+            $setOnInsert: {
+                password: qaUserPass,
+                coins: 500,
+                gachaTickets: 10,
+                xp: 0,
+                level: 1,
+                currentPoints: 500,
+                totalPointsEarned: 500,
+                currentStreak: 0,
+                longestStreak: 0,
+                unlockedAvatarFrames: [],
+                avatarFrame: null,
+                seasonBadges: [],
+                vipTier: 0,
+                claimedVipTiers: [],
+                monthlySpending: 0,
+                pendingCashback: 0,
+                totalCoinsSpent: 0,
+                createdAt: new Date(),
+            },
+        },
+        { upsert: true }
+    );
+    console.log('🧪 QA user seeded: test123@gmail.com / test123');
+
     if (disconnect) {
         await mongoose.disconnect();
     }

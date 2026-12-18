@@ -19,6 +19,8 @@ jest.mock('../../models', () => ({
     User: { findById: jest.fn(), findByIdAndUpdate: jest.fn(), findOneAndUpdate: jest.fn() },
     MysteryBox: { findById: jest.fn(), findOne: jest.fn() },
     UserInventory: { findOneAndUpdate: jest.fn(), updateOne: jest.fn() },
+    AvatarFrame: { findOne: jest.fn() },
+    SystemConfig: { findOne: jest.fn() },
 }));
 
 jest.mock('../../services/levelService', () => ({
@@ -76,6 +78,10 @@ describe('seasonPassClaimService', () => {
             .mockResolvedValueOnce(baseProgress)
             .mockResolvedValueOnce(baseProgress);
         (User.findById as jest.Mock).mockResolvedValue({ _id: userId, vipTier: 4 });
+        (User.findOneAndUpdate as jest.Mock).mockResolvedValueOnce({
+            _id: userId,
+            unlockedAvatarFrames: ['frame_season_1_elite'],
+        });
         (User.findByIdAndUpdate as jest.Mock).mockResolvedValue({ _id: userId });
         (awardPassXp as jest.Mock).mockResolvedValue({ ...baseProgress, totalPassXp: 600, highestLevelReached: 7 });
 

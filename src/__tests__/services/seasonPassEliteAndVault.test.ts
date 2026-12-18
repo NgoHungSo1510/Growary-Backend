@@ -177,10 +177,18 @@ describe('Season Pass Elite Balance, Dynamic Config, Vault & Settlement Fixes', 
             .mockResolvedValueOnce({ ...afterXpDoc, eliteUnlockedVia: 'vip' });
         (UserPassProgress.updateOne as jest.Mock).mockResolvedValue({ modifiedCount: 1 });
         (User.findById as jest.Mock).mockResolvedValue({ _id: userId, vipTier: 6, coins: 1200 });
+        (User.findOneAndUpdate as jest.Mock).mockResolvedValueOnce({
+            _id: userId,
+            unlockedAvatarFrames: ['frame_season_1_elite'],
+        });
         (User.findByIdAndUpdate as jest.Mock).mockResolvedValue({ _id: userId, coins: 1200 });
 
         const vipRes = await unlockElitePass(userId);
-        expect(User.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(User.findOneAndUpdate).not.toHaveBeenCalledWith(
+            expect.objectContaining({ coins: expect.anything() }),
+            expect.anything(),
+            expect.anything()
+        );
         expect(vipRes.remainingCoins).toBe(1200);
         expect(vipRes.grantedRewards.passXpAdded).toBe(750);
     });

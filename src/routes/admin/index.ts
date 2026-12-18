@@ -14,6 +14,7 @@ import collectionRoutes from './collections';
 import quizRoutes from './quiz';
 import systemRoutes from './system';
 import seasonPassRoutes from './seasonPass';
+import avatarFrameRoutes from './avatarFrames';
 
 const router = Router();
 
@@ -35,5 +36,6 @@ router.use('/', collectionRoutes);
 router.use('/', quizRoutes);
 router.use('/', systemRoutes);
 router.use('/', seasonPassRoutes);
+router.use('/', avatarFrameRoutes);
 
 export default router;
