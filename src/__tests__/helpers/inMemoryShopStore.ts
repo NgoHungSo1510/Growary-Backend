@@ -52,6 +52,13 @@ const matchesCondition = (doc: MemDoc, query: Record<string, unknown>): boolean 
             if ('$in' in ops && Array.isArray(ops.$in)) {
                 if (!ops.$in.includes(docVal)) return false;
             }
+            if ('$ne' in ops) {
+                if (Array.isArray(docVal)) {
+                    if (docVal.includes(ops.$ne)) return false;
+                } else if (docVal === ops.$ne) {
+                    return false;
+                }
+            }
             if ('$gt' in ops) {
                 const target = ops.$gt;
                 if (target instanceof Date) {
@@ -235,13 +242,26 @@ export const createInMemoryShopStore = (): {
                     doc[k] = arr;
                 }
             }
+            if ('$addToSet' in update && typeof update.$addToSet === 'object' && update.$addToSet !== null) {
+                for (const [k, val] of Object.entries(update.$addToSet as Record<string, unknown>)) {
+                    const arr = Array.isArray(doc[k]) ? (doc[k] as unknown[]) : [];
+                    const toAdd =
+                        typeof val === 'object' && val !== null && '$each' in val && Array.isArray((val as { $each: unknown[] }).$each)
+                            ? (val as { $each: unknown[] }).$each
+                            : [val];
+                    for (const item of toAdd) {
+                        if (!arr.includes(item)) arr.push(item);
+                    }
+                    doc[k] = arr;
+                }
+            }
             if ('$pull' in update && typeof update.$pull === 'object' && update.$pull !== null) {
                 for (const [k, pullCond] of Object.entries(update.$pull as Record<string, unknown>)) {
                     const arr = Array.isArray(doc[k]) ? (doc[k] as MemDoc[]) : [];
                     doc[k] = arr.filter((item) => !matchesCondition(item, pullCond as Record<string, unknown>));
                 }
             }
-            if (!('$inc' in update) && !('$set' in update) && !('$push' in update) && !('$pull' in update)) {
+            if (!('$inc' in update) && !('$set' in update) && !('$push' in update) && !('$addToSet' in update) && !('$pull' in update)) {
                 for (const [k, v] of Object.entries(update)) {
                     if (v !== undefined) doc[k] = v;
                 }

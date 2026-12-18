@@ -2,6 +2,7 @@ import { User, BossEvent, BossRecord, Journal, Voucher, SystemConfig, UserInvent
 import { BossCollection, UserBossCollection } from '../models';
 import { processLevelUp } from './levelService';
 import * as seasonPassHooks from './seasonPassHooks';
+import { notifyRewardReceived } from './rewardNotificationService';
 import { v4 as uuidv4 } from 'uuid';
 import { getStartOfDay } from '../constants';
 import { PlayableMiniGameKey, MiniGameCatalogItem } from '../shared/boss';
@@ -203,6 +204,12 @@ export const distributeBossRewards = async (bossId: string) => {
 
             console.log(`${rankLabel} ${user.username}: ${bonusCoins + personalChest} Coins, ${bonusXp} XP, ${bonusTickets} Tickets`);
             await seasonPassHooks.onBossDefeated(user._id.toString(), bonusCoins + personalChest, bonusXp);
+            await notifyRewardReceived({
+                userId: user._id.toString(),
+                title: `⚔️ Chiến thắng Boss: ${boss.title}`,
+                message: `${rankLabel}: Nhận +${bonusCoins + personalChest} Xu, +${bonusXp} XP${bonusTickets > 0 ? `, +${bonusTickets} Vé Gacha` : ''}.`,
+                relatedId: boss._id.toString(),
+            });
         }
     } catch (error) {
         console.error('Error distributing boss rewards:', error);

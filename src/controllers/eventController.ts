@@ -7,6 +7,8 @@ import { BossEvent } from '../models/BossEvent';
 import { BossRecord } from '../models/BossRecord';
 import { BossCollection, UserBossCollection } from '../models';
 import { User } from '../models';
+import { grantAvatarFrameToUser, pickLeastOwnedEventFrame } from '../services/avatarFrameService';
+import type { GrantAvatarFrameResultDTO } from '../shared/avatarFrame';
 
 export const getActiveBosses = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
@@ -191,23 +193,54 @@ export const claimCollectionReward = async (req: AuthRequest, res: Response): Pr
         const collection = await BossCollection.findById(id);
         if (!collection) { res.status(404).json({ error: 'Collection not found' }); return; }
 
-        const userCol = await UserBossCollection.findOne({ userId: req.userId, collectionId: id });
-        if (!userCol || !userCol.isCompleted) {
-            res.status(400).json({ error: 'Collection not completed yet' }); return;
-        }
-        if (userCol.bonusTicketsClaimed) {
+        const user = await User.findById(req.userId).select('_id');
+        if (!user) { res.status(404).json({ error: 'User not found' }); return; }
+
+        const claimedCol = await UserBossCollection.findOneAndUpdate(
+            { userId: req.userId, collectionId: id, isCompleted: true, bonusTicketsClaimed: false },
+            { $set: { bonusTicketsClaimed: true } },
+            { new: true }
+        );
+        if (!claimedCol) {
+            const existing = await UserBossCollection.findOne({ userId: req.userId, collectionId: id });
+            if (!existing || !existing.isCompleted) {
+                res.status(400).json({ error: 'Collection not completed yet' }); return;
+            }
             res.status(400).json({ error: 'Reward already claimed' }); return;
         }
 
-        const user = await User.findById(req.userId);
-        if (!user) { res.status(404).json({ error: 'User not found' }); return; }
-        user.gachaTickets += collection.bonusTickets;
-        await user.save();
+        if (collection.bonusTickets > 0) {
+            await User.findByIdAndUpdate(req.userId, { $inc: { gachaTickets: collection.bonusTickets } });
+        }
 
-        userCol.bonusTicketsClaimed = true;
-        await userCol.save();
+        let targetFrameId = collection.rewardFrameId?.trim() || null;
+        if (!targetFrameId) {
+            const picked = await pickLeastOwnedEventFrame(['legend', 'epic']);
+            targetFrameId = picked?.frameId ?? null;
+        }
+        let frameResult: GrantAvatarFrameResultDTO | null = null;
+        if (targetFrameId) {
+            frameResult = await grantAvatarFrameToUser(
+                req.userId!,
+                targetFrameId,
+                `Hoàn thành Bộ Sưu Tập ${collection.title}`
+            );
+        }
 
-        res.json({ success: true, ticketsGranted: collection.bonusTickets });
+        res.json({
+            success: true,
+            ticketsGranted: collection.bonusTickets,
+            ...(frameResult?.granted ? { frameReward: frameResult.frame } : {}),
+            ...(frameResult?.convertedDuplicate && frameResult.conversion
+                ? {
+                      duplicateConversion: {
+                          frameName: frameResult.frame.name,
+                          rarity: frameResult.frame.rarity,
+                          reward: frameResult.conversion,
+                      },
+                  }
+                : {}),
+        });
     } catch (error) {
         console.error('Failed to claim collection reward:', error);
         res.status(500).json({ error: 'Internal server error' });

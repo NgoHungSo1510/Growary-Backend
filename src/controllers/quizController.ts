@@ -3,6 +3,7 @@ import { AuthRequest } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
 import * as seasonPassHooks from '../services/seasonPassHooks';
 import * as quizService from '../services/quizService';
+import { getActiveQuizEvent, toQuizEventDTO } from '../services/quizEventLifecycleService';
 import { getQuizLeaderboard } from '../services/quizLeaderboardService';
 import { getOfflineQuizPackForUser } from '../services/quizOfflineService';
 
@@ -17,8 +18,8 @@ export const getActiveQuiz = async (
     next: NextFunction
 ): Promise<void> => {
     try {
-        const event = await quizService.getActiveQuizEvent();
-        res.json({ event: event || null });
+        const event = await getActiveQuizEvent();
+        res.json({ event: event ? toQuizEventDTO(event) : null });
     } catch (error) {
         next(error);
     }

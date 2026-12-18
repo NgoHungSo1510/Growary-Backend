@@ -7,6 +7,11 @@ export interface IMysteryBoxReward {
     probability: number;
 }
 
+export interface IMysteryBoxFrameDrop {
+    frameId: string;
+    dropChance: number;
+}
+
 export interface IMysteryBox extends Document {
     name: string;
     description: string;
@@ -15,6 +20,7 @@ export interface IMysteryBox extends Document {
     rarity: 'common' | 'rare' | 'epic' | 'legendary';
     bonusDropChance: number;
     rewards: IMysteryBoxReward[];
+    frameDrop?: IMysteryBoxFrameDrop | null;
     isActive: boolean;
     createdBy: mongoose.Types.ObjectId;
 }
@@ -26,6 +32,11 @@ const MysteryBoxRewardSchema = new Schema<IMysteryBoxReward>({
     probability: { type: Number, required: true, min: 0, max: 100 }
 }, { _id: false });
 
+const MysteryBoxFrameDropSchema = new Schema<IMysteryBoxFrameDrop>({
+    frameId: { type: String, required: true, trim: true },
+    dropChance: { type: Number, required: true, min: 0, max: 100 }
+}, { _id: false });
+
 const MysteryBoxSchema = new Schema<IMysteryBox>({
     name: { type: String, required: true },
     description: { type: String, required: true },
@@ -34,6 +45,7 @@ const MysteryBoxSchema = new Schema<IMysteryBox>({
     rarity: { type: String, enum: ['common', 'rare', 'epic', 'legendary'], required: true },
     bonusDropChance: { type: Number, default: 0, min: 0, max: 100 },
     rewards: [MysteryBoxRewardSchema],
+    frameDrop: { type: MysteryBoxFrameDropSchema, default: null },
     isActive: { type: Boolean, default: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true }
 }, { timestamps: true });

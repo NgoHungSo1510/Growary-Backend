@@ -1,18 +1,146 @@
 // Shared Gacha Types - Growary
+import type {
+    AvatarFrameDTO,
+    GrantAvatarFrameResultDTO,
+    WeeklyRewardFrameDTO,
+} from './avatarFrame';
 
-export type GachaItemRarity = 'normal' | 'rare' | 'epic' | 'legend';
+export type GachaRarity = 'normal' | 'rare' | 'epic' | 'legend';
+export type GachaItemRarity = GachaRarity;
+
+export type GachaItemType =
+    | 'coins'
+    | 'xp'
+    | 'tickets'
+    | 'item'
+    | 'mystery_box'
+    | 'special_item';
+
+export interface GachaItemPopulatedReward {
+    _id: string;
+    title: string;
+    imageUrl?: string;
+}
+
+export interface GachaItemPopulatedMysteryBox {
+    _id: string;
+    name: string;
+    imageUrl?: string;
+    rarity?: string;
+    description?: string;
+}
+
+export interface GachaItemPopulatedSpecialItem {
+    _id: string;
+    name: string;
+    type: string;
+    imageUrl?: string;
+    rarity?: string;
+    value?: number;
+}
+
+export interface GachaItemDTO {
+    _id: string;
+    name: string;
+    description?: string;
+    type: GachaItemType;
+    value?: number;
+    quantity?: number;
+    rewardId?: string | GachaItemPopulatedReward;
+    mysteryBoxId?: string | GachaItemPopulatedMysteryBox;
+    specialItemId?: string | GachaItemPopulatedSpecialItem;
+    rewardForm?: 'full' | 'fragment';
+    rarity: GachaRarity;
+    probability: number;
+    tier: number;
+    imageUrl?: string;
+    iconUrl?: string;
+    rewardAmount?: number;
+    isTierKey?: boolean;
+    isActive: boolean;
+    rewardFrameId?: string | null;
+    rewardFrame?: AvatarFrameDTO | null;
+}
 
 export interface GachaItem {
     _id: string;
     name: string;
-    type: 'ticket' | 'item' | 'coins' | 'voucher' | 'exp';
+    description?: string;
+    type: GachaItemType | 'ticket' | 'voucher' | 'exp';
     rarity: GachaItemRarity;
     probability: number;
-    rewardId?: string;
-    mysteryBoxId?: string;
+    tier?: number;
+    value?: number;
+    quantity?: number;
+    rewardId?: string | GachaItemPopulatedReward;
+    mysteryBoxId?: string | GachaItemPopulatedMysteryBox;
+    specialItemId?: string | GachaItemPopulatedSpecialItem;
+    rewardForm?: 'full' | 'fragment';
     rewardAmount?: number;
+    imageUrl?: string;
     iconUrl?: string;
+    isTierKey?: boolean;
     isActive: boolean;
+    rewardFrameId?: string | null;
+    rewardFrame?: AvatarFrameDTO | null;
+}
+
+export interface GachaSpinResponse {
+    success: boolean;
+    wonItem: GachaItemDTO;
+    grantedItemDetails?: unknown;
+    tierUpgraded?: boolean;
+    triggeredPity?: boolean;
+    newGachaTier?: number;
+    scoreGained?: number;
+    keyProgress?: GachaKeyProgressDTO;
+    frameGrant?: GrantAvatarFrameResultDTO | null;
+    newStats?: {
+        coins: number;
+        xp: number;
+        gachaTickets: number;
+        gachaTier: number;
+        gachaSpinsInTier?: number;
+    };
+}
+
+export interface GachaTierKeyRuleDTO {
+    tier: number;
+    minSpinsRequired: number;
+    hardPitySpins: number;
+}
+
+export interface GachaTierKeyConfigDTO {
+    maxTier: number;
+    rules: GachaTierKeyRuleDTO[];
+}
+
+export interface GachaKeyProgressDTO {
+    currentTier: number;
+    maxTier: number;
+    spinsInTier: number;
+    minSpinsRequired: number;
+    hardPitySpins: number;
+    isKeyUnlocked: boolean;
+    spinsRemainingToUnlock: number;
+    isMaxTier: boolean;
+}
+
+export interface GachaTierDecayCandidateDTO {
+    userId: string;
+    username: string;
+    email: string;
+    currentTier: number;
+    nextTier: number;
+    daysInTier: number;
+    enteredAt: string | null;
+}
+
+export interface GachaTierDecayRunResultDTO {
+    checkedUsers: number;
+    decayedCount: number;
+    backfilledCount: number;
+    decayedUsers: GachaTierDecayCandidateDTO[];
 }
 
 export interface GachaReelItem {
@@ -33,6 +161,7 @@ export interface WeeklyRewardTier {
     coins: number;
     xp: number;
     tickets: number;
+    frame?: WeeklyRewardFrameDTO | null;
 }
 
 export interface WeeklyRewardsConfig {
@@ -57,6 +186,7 @@ export interface CommunityAchievement {
     userId: string;
     username: string;
     avatarUrl?: string;
+    avatarFrame?: string | null;
     type: 'tier_up' | 'rare_drop' | 'score_milestone';
     title: string;
     description: string;
@@ -69,6 +199,7 @@ export interface GachaLeaderboardEntry {
     userId: string;
     username: string;
     avatarUrl?: string;
+    avatarFrame?: string | null;
     totalScore: number;
     spinCount: number;
     bestRarity: GachaItemRarity;

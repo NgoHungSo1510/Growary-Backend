@@ -1,12 +1,15 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
+import { QuizDifficulty } from '@shared';
+import { AuthRequest } from '../middleware/auth';
 import * as quizAdminService from '../services/quizAdminService';
+import * as quizWeeklyService from '../services/quizWeeklyService';
 
 /**
  * GET /admin/quiz/events
  * Lists all quiz events
  */
 export const getEvents = async (
-    _req: Request,
+    _req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -23,7 +26,7 @@ export const getEvents = async (
  * Creates a new quiz event
  */
 export const createEvent = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -40,12 +43,33 @@ export const createEvent = async (
  * Updates an existing quiz event
  */
 export const updateEvent = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
     try {
-        const event = await quizAdminService.updateQuizEvent(req.params.id, req.body);
+        const event = await quizAdminService.updateQuizEvent(req.params.id, req.body, req.userId);
+        res.json({ event });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * PATCH /admin/quiz/events/:id/status
+ * Transitions a quiz event status (active <-> paused <-> completed)
+ */
+export const updateEventStatus = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const event = await quizAdminService.updateQuizEventStatus(
+            req.params.id,
+            req.body.status,
+            req.userId
+        );
         res.json({ event });
     } catch (error) {
         next(error);
@@ -57,7 +81,7 @@ export const updateEvent = async (
  * Deletes a quiz event
  */
 export const deleteEvent = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -74,7 +98,7 @@ export const deleteEvent = async (
  * Lists quiz topics with question counts
  */
 export const getTopics = async (
-    _req: Request,
+    _req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -91,7 +115,7 @@ export const getTopics = async (
  * Creates a new quiz topic
  */
 export const createTopic = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -108,7 +132,7 @@ export const createTopic = async (
  * Updates a quiz topic
  */
 export const updateTopic = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -121,18 +145,46 @@ export const updateTopic = async (
 };
 
 /**
- * GET /admin/quiz/questions?topicId=xxx
- * Lists quiz questions, optionally filtered by topic
+ * GET /admin/quiz/questions?page=1&limit=25&topicId=...&difficulty=...&grade=...&search=...
+ * Lists quiz questions with filtering and pagination
  */
 export const getQuestions = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
     try {
-        const topicId = typeof req.query.topicId === 'string' ? req.query.topicId : undefined;
-        const questions = await quizAdminService.listQuizQuestions(topicId);
-        res.json({ questions });
+        const topicId =
+            typeof req.query.topicId === 'string' && req.query.topicId
+                ? req.query.topicId
+                : undefined;
+        const difficulty =
+            typeof req.query.difficulty === 'string' && req.query.difficulty
+                ? (req.query.difficulty as QuizDifficulty)
+                : undefined;
+        const rawGrade = req.query.grade;
+        const grade =
+            rawGrade !== undefined && rawGrade !== '' && !Number.isNaN(Number(rawGrade))
+                ? Number(rawGrade)
+                : undefined;
+        const search =
+            typeof req.query.search === 'string' && req.query.search.trim()
+                ? req.query.search.trim()
+                : undefined;
+        const rawPage = Number(req.query.page);
+        const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+        const rawLimit = Number(req.query.limit);
+        const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? rawLimit : 25;
+
+        const result = await quizAdminService.listQuizQuestions({
+            topicId,
+            difficulty,
+            grade,
+            search,
+            page,
+            limit,
+        });
+        res.json(result);
     } catch (error) {
         next(error);
     }
@@ -143,7 +195,7 @@ export const getQuestions = async (
  * Creates a new quiz question
  */
 export const createQuestion = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -160,7 +212,7 @@ export const createQuestion = async (
  * Updates a quiz question
  */
 export const updateQuestion = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -177,7 +229,7 @@ export const updateQuestion = async (
  * Deletes a quiz question
  */
 export const deleteQuestion = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
@@ -194,13 +246,102 @@ export const deleteQuestion = async (
  * Computes event statistics
  */
 export const getEventStats = async (
-    req: Request,
+    req: AuthRequest,
     res: Response,
     next: NextFunction
 ): Promise<void> => {
     try {
         const stats = await quizAdminService.getQuizEventStats(req.params.id);
         res.json(stats);
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * GET /admin/quiz/weekly-config
+ * Reads the weekly quiz auto-rotation configuration
+ */
+export const getWeeklyConfig = async (
+    _req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const config = await quizWeeklyService.getQuizWeeklyAutoConfig();
+        res.json({ config });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * PUT /admin/quiz/weekly-config
+ * Updates the weekly quiz auto-rotation configuration
+ */
+export const updateWeeklyConfig = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const config = await quizWeeklyService.updateQuizWeeklyAutoConfig(req.body);
+        res.json({ config });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * POST /admin/quiz/events/create-weekly
+ * Manually creates the current week's quiz contest with Top 1-2-3 rewards
+ */
+export const createWeeklyEvent = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const event = await quizWeeklyService.createWeeklyQuizEventForCurrentWeek(
+            new Date(),
+            true,
+            req.body
+        );
+        res.status(201).json({ event });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * POST /admin/quiz/events/schedule-3-months
+ * Schedules 12 consecutive weekly quiz contests (3 attempts/day) idempotently
+ */
+export const scheduleThreeMonths = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const result = await quizWeeklyService.scheduleThreeMonthQuizSeries(req.body);
+        res.status(result.createdCount > 0 ? 201 : 200).json(result);
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * POST /admin/quiz/events/:id/distribute-rewards
+ * Manually triggers idempotent Top 1-2-3 reward distribution for a quiz event
+ */
+export const distributeWeeklyRewards = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const outcome = await quizAdminService.distributeQuizEventRewards(req.params.id);
+        res.json(outcome);
     } catch (error) {
         next(error);
     }

@@ -110,33 +110,21 @@ export async function reconcileYesterdayPlanAndPenalties(
 
 /**
  * Tính toán và cập nhật tiến độ chuỗi Streak khi hoàn thành nhiệm vụ trong ngày.
- * Hỗ trợ khôi phục Streak ngày 2 khi đang trong Grace Period (tối đa 3 lần/tháng).
+ * Khi user đang trong cửa sổ chờ cứu bằng Coin (`streakGracePeriod === true`),
+ * KHÔNG tự động tiêu thêm khiên hay gỡ cờ — user phải tự chọn "Giữ bằng Coin" hoặc "Bỏ chuỗi".
  */
 export function applyDailyTaskStreakProgress(
     user: IUser,
     completedApprovedCount: number,
     isDailyScoreCalculated: boolean,
-    now: Date = new Date()
+    _now: Date = new Date()
 ): { streakUpdated: boolean; restoredGrace: boolean } {
     if (completedApprovedCount < STREAK_MIN_TASKS || isDailyScoreCalculated) {
         return { streakUpdated: false, restoredGrace: false };
     }
 
-    const currentVnMonth = getVnMonthString(now);
-
     if (user.streakGracePeriod) {
-        // Tự động reset về 0 nếu đã sang tháng mới
-        if (user.lastStreakRestoreMonth !== currentVnMonth) {
-            user.streakRestoresThisMonth = 0;
-        }
-
-        user.streakRestoresThisMonth = (user.streakRestoresThisMonth || 0) + 1;
-        user.lastStreakRestoreMonth = currentVnMonth;
-        user.streakGracePeriod = false;
-        user.missedStreakDate = null;
-        user.currentStreak += 1;
-        user.longestStreak = Math.max(user.currentStreak, user.longestStreak);
-        return { streakUpdated: true, restoredGrace: true };
+        return { streakUpdated: false, restoredGrace: false };
     }
 
     user.currentStreak += 1;

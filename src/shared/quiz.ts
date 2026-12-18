@@ -1,8 +1,53 @@
 // Shared Quiz Types - Growary Monorepo
+import type { WeeklyRewardFrameDTO } from './avatarFrame';
 
 export type QuizDifficulty = 'easy' | 'medium' | 'hard';
-export type QuizEventStatus = 'upcoming' | 'active' | 'completed';
+export type QuizEventStatus = 'upcoming' | 'active' | 'paused' | 'completed';
 export type QuizAttemptEndReason = 'finished' | 'expired';
+export type QuizSubject =
+    | 'english'
+    | 'history'
+    | 'geography'
+    | 'civics'
+    | 'literature'
+    | 'social'
+    | 'general';
+
+export interface QuizWeeklyRewardBoxDTO {
+    boxId?: string;
+    name: string;
+    rarity: string;
+    color?: string;
+}
+
+export interface QuizWeeklyRewardTierDTO {
+    box: QuizWeeklyRewardBoxDTO;
+    coins: number;
+    xp: number;
+    tickets: number;
+    frame?: WeeklyRewardFrameDTO | null;
+}
+
+export interface QuizWeeklyRewardsDTO {
+    top1: QuizWeeklyRewardTierDTO;
+    top2: QuizWeeklyRewardTierDTO;
+    top3: QuizWeeklyRewardTierDTO;
+}
+
+export interface QuizWeeklyAutoConfigDTO {
+    autoRotateWeekly: boolean;
+    defaultAttemptsPerDay: number;
+    defaultQuestionsPerAttempt: number;
+    defaultRewardPerCorrect: number;
+}
+
+export interface QuizScheduleThreeMonthsResponseDTO {
+    createdCount: number;
+    skippedCount: number;
+    createdWeeks: string[];
+    skippedWeeks: string[];
+    events: QuizEventDTO[];
+}
 
 export interface QuizTopicDTO {
     _id: string;
@@ -11,6 +56,8 @@ export interface QuizTopicDTO {
     colorAccent: string;
     iconName: string;
     isActive: boolean;
+    subject?: QuizSubject;
+    minGrade?: number;
 }
 
 export interface QuizTopicAdminDTO extends QuizTopicDTO {
@@ -31,6 +78,13 @@ export interface QuizEventDTO {
     maxAttemptsPerUser: number;
     attemptCooldownHours: number;
     questionsPerAttempt: number;
+    isWeekly?: boolean;
+    weekStart?: string;
+    weekEnd?: string;
+    weeklyRewards?: QuizWeeklyRewardsDTO | null;
+    isDistributed?: boolean;
+    distributedAt?: string | null;
+    pausedAt?: string | null;
 }
 
 export interface QuizQuestionPublic {
@@ -38,12 +92,17 @@ export interface QuizQuestionPublic {
     question: string;
     options: string[];
     difficulty: QuizDifficulty;
+    grade?: number;
+    subject?: QuizSubject;
 }
 
 export interface QuizQuestionAdminDTO extends QuizQuestionPublic {
     topic: string | Pick<QuizTopicDTO, '_id' | 'name' | 'colorAccent'>;
     correctIndex: number;
+    explanation?: string;
 }
+
+export type QuizQuestionDTO = QuizQuestionAdminDTO;
 
 export interface QuizSessionDTO {
     attemptId: string;
@@ -79,6 +138,7 @@ export interface QuizAnswerResult {
     speedBonusCoins: number;
     streakBonusCoins: number;
     alreadyAnswered: boolean;
+    explanation?: string;
 }
 
 export interface QuizCompleteResult {
@@ -102,6 +162,7 @@ export interface QuizLeaderboardEntry {
     userId: string;
     username: string;
     avatarUrl?: string;
+    avatarFrame?: string | null;
     totalScore: number;
     attemptsCount: number;
     bestStreak: number;

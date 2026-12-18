@@ -58,6 +58,8 @@ describe('Integration Flow: Auth (Register -> Login -> Profile)', () => {
             expect(res.body.message).toBe('User registered successfully');
             expect(res.body.token).toBeDefined();
             expect(res.body.user.email).toBe('hero@growary.app');
+            expect(res.body.user.avatarFrame).toBeNull();
+            expect(res.body.user.unlockedAvatarFrames).toEqual([]);
         });
 
         it('should reject registration if email is already taken', async () => {
@@ -113,6 +115,8 @@ describe('Integration Flow: Auth (Register -> Login -> Profile)', () => {
                 totalPointsEarned: 200,
                 currentStreak: 5,
                 longestStreak: 10,
+                avatarFrame: 'frame_event_gold',
+                unlockedAvatarFrames: ['frame_event_gold', 'frame_chest_1'],
                 settings: {},
             });
 
@@ -126,6 +130,8 @@ describe('Integration Flow: Auth (Register -> Login -> Profile)', () => {
             expect(res.status).toBe(200);
             expect(res.body.token).toBeDefined();
             expect(res.body.user.username).toBe('growaryhero');
+            expect(res.body.user.avatarFrame).toBe('frame_event_gold');
+            expect(res.body.user.unlockedAvatarFrames).toEqual(['frame_event_gold', 'frame_chest_1']);
         });
     });
 

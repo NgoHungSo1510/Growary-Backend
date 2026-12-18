@@ -4,15 +4,36 @@ import { AuthRequest } from '../middleware/auth';
 import * as notificationCenterService from '../services/notificationCenterService';
 import { SystemNotificationTriggerKey } from '../shared/task';
 
+const ALLOWED_NOTIFICATION_TYPES = ['system', 'reward', 'penalty', 'event', 'approval'] as const;
+type NotificationType = (typeof ALLOWED_NOTIFICATION_TYPES)[number];
+
 export const getNotifications = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
-        const limit = Math.min(50, parseInt(req.query.limit as string, 10) || 20);
+        const page = Math.max(1, parseInt(String(req.query.page ?? '1'), 10) || 1);
+        const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit ?? '20'), 10) || 20));
         const skip = (page - 1) * limit;
 
+        const filter: { userId?: string; type?: NotificationType | { $in: NotificationType[] } } = { userId: req.userId };
+        const rawType = typeof req.query.type === 'string' ? req.query.type : undefined;
+        if (rawType) {
+            const types = Array.from(
+                new Set(
+                    rawType
+                        .split(',')
+                        .map((t) => t.trim())
+                        .filter((t): t is NotificationType => (ALLOWED_NOTIFICATION_TYPES as readonly string[]).includes(t))
+                )
+            );
+            if (types.length === 1) {
+                filter.type = types[0];
+            } else if (types.length > 1) {
+                filter.type = { $in: types };
+            }
+        }
+
         const [notifications, total] = await Promise.all([
-            Notification.find({ userId: req.userId }).sort({ createdAt: -1 }).skip(skip).limit(limit),
-            Notification.countDocuments({ userId: req.userId }),
+            Notification.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+            Notification.countDocuments(filter),
         ]);
 
         res.json({ notifications, totalPages: Math.ceil(total / limit), currentPage: page });

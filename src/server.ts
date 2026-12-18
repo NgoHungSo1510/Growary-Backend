@@ -28,13 +28,18 @@ import quizRoutes from './routes/quiz';
 import shopEventRoutes from './routes/shopEvents';
 import warehouseRoutes from './routes/warehouse';
 import seasonPassRoutes from './routes/seasonPass';
+import streakRoutes from './routes/streak';
+import avatarFrameRoutes from './routes/avatarFrames';
 import { startStreakCronJob, startBossSchedulerJob, startCollectionPenaltyJob } from './jobs/streak';
 import { startCashbackJob } from './jobs/cashbackJob';
 import { startShopEventCronJob } from './jobs/shopEventJob';
 import { startGachaWeeklyCronJob } from './jobs/gachaWeeklyJob';
+import { startGachaTierDecayCron } from './services/gachaTierService';
 import { startAutoBackupCronJob } from './jobs/autoBackup';
 import { startSeasonPassCronJob } from './jobs/seasonPassJob';
 import { startAutoApproveCronJob } from './jobs/autoApproveJob';
+import { startQuizWeeklyJob } from './jobs/quizWeeklyJob';
+import { ensureQuizV32Indexes } from './config/quizIndexes';
 import { ensureQuizSampleSeed } from './seeds/quizSampleData';
 
 const app = express();
@@ -99,6 +104,8 @@ app.use('/api/quiz', quizRoutes);
 app.use('/api/shop-events', shopEventRoutes);
 app.use('/api/warehouse', warehouseRoutes);
 app.use('/api/season-pass', seasonPassRoutes);
+app.use('/api/streak', streakRoutes);
+app.use('/api/avatar-frames', avatarFrameRoutes);
 
 // ── 404 Handler ───────────────────────────────────────────
 app.use((_req, res) => {
@@ -112,6 +119,7 @@ app.use(errorHandler);
 const startServer = async () => {
     try {
         await connectDB();
+        await ensureQuizV32Indexes();
         await ensureQuizSampleSeed();
         startStreakCronJob();
         startBossSchedulerJob();
@@ -119,9 +127,11 @@ const startServer = async () => {
         startCashbackJob();
         startShopEventCronJob();
         startGachaWeeklyCronJob();
+        startGachaTierDecayCron();
         startAutoBackupCronJob();
         startSeasonPassCronJob();
         startAutoApproveCronJob();
+        startQuizWeeklyJob();
 
         const server = app.listen(PORT as number, '0.0.0.0', () => {
             console.log(`🚀 Server running on port ${PORT} (0.0.0.0)`);

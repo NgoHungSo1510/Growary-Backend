@@ -2,8 +2,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { GrantedRewards } from '../types';
 import { Reward, Voucher, User, UserInventory, SpecialItem, ISpecialItem, IVoucher } from '../models';
 import { checkAndGrantMilestones } from '../utils/milestones';
-import { calcCashback, VipTierConfig } from '../utils/vipUtils';
-import { checkAndApplyVipRankUp } from './vipService';
+import { getVipConfig, VipTierConfig } from '../utils/vipUtils';
+import { calculateCashbackForSpend, checkAndApplyVipRankUp } from './vipService';
 
 export interface PurchaseOptions {
     couponType?: string;
@@ -157,14 +157,23 @@ export const purchaseRewardItem = async (
         }
     }
 
-    // Apply Flash Sale discount if active
-    const { getActiveFlashSale, calculateDiscountedPrice } = await import('./shopEventService');
-    const activeFlashSale = await getActiveFlashSale();
+    // Apply Flash Sale & VIP tier discount if active/configured
+    const {
+        getActiveFlashSale,
+        getActiveDoubleCashbackEvent,
+        calculateDiscountedPrice,
+    } = await import('./shopEventService');
+    const [activeFlashSale, doubleCashbackEvent, vipTierCfg] = await Promise.all([
+        getActiveFlashSale(),
+        getActiveDoubleCashbackEvent(),
+        getVipConfig(currentUser.vipTier || 0),
+    ]);
     const effectiveBasePrice = calculateDiscountedPrice(
         reward.pointCost,
         currentUser.vipTier || 0,
         activeFlashSale,
-        reward._id.toString()
+        reward._id.toString(),
+        vipTierCfg.discountPercent
     );
 
     const discountedShipping = Math.max(0, shippingFee - appliedShippingDiscount);
@@ -189,7 +198,13 @@ export const purchaseRewardItem = async (
         }
     }
 
-    // Atomic coin deduction
+    // Atomic coin deduction & cashback accrual (x2 during active double_cashback event)
+    const cashbackMultiplier = doubleCashbackEvent ? 2 : 1;
+    const pendingCashbackDelta = await calculateCashbackForSpend(
+        actualPrice,
+        currentUser.vipTier || 0,
+        cashbackMultiplier
+    );
     const user = await User.findOneAndUpdate(
         { _id: userId, coins: { $gte: actualPrice } },
         {
@@ -198,7 +213,7 @@ export const purchaseRewardItem = async (
                 totalCoinsSpent: grossSpendingForVip > 0 ? grossSpendingForVip : 0,
                 currentPoints: -actualPrice,
                 monthlySpending: grossSpendingForVip > 0 ? grossSpendingForVip : 0,
-                pendingCashback: await calcCashback(actualPrice, currentUser.vipTier)
+                pendingCashback: pendingCashbackDelta,
             }
         },
         { new: true }

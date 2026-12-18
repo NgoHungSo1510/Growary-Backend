@@ -176,6 +176,7 @@ export interface SeasonPassActionResponse {
     progress: UserPassProgressDTO;
     rankInfo: SeasonRankInfo;
     grantedRewards: PassGrantedRewards;
+    remainingCoins?: number;
 }
 
 export interface ClaimTierRewardPayload {

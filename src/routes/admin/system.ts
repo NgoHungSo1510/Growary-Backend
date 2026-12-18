@@ -1,7 +1,14 @@
 import { Router, Response } from 'express';
 import { User, SystemConfig, SpecialItem, MysteryBox, UserInventory } from '../../models';
 import { AuthRequest } from '../../middleware/auth';
+import { AppError } from '../../middleware/errorHandler';
+import { validate } from '../../middleware/validate';
+import { updateVipConfigSchema } from '../../validators/rewardValidator';
+import { createMysteryBoxSchema, updateMysteryBoxSchema } from '../../validators/warehouseValidator';
 import { getVipTiersConfig } from '../../utils/vipUtils';
+import { getAdminUserWarehouseInventory } from '../../services/adminInventoryService';
+import { notifyRewardReceived } from '../../services/rewardNotificationService';
+import { assertMysteryBoxFrameDropAvailable, syncMysteryBoxFrameDropAssignment } from '../../services/avatarFrameService';
 
 const router = Router();
 
@@ -16,16 +23,14 @@ router.get('/vip-config', async (_req: AuthRequest, res: Response): Promise<void
     }
 });
 
-router.put('/vip-config', async (req: AuthRequest, res: Response): Promise<void> => {
+router.put('/vip-config', validate(updateVipConfigSchema), async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const { tiers } = req.body;
-        let config = await SystemConfig.findOne({ key: 'vip_tiers' });
-        if (!config) {
-            config = new SystemConfig({ key: 'vip_tiers', value: JSON.stringify(tiers) });
-        } else {
-            config.value = JSON.stringify(tiers);
-        }
-        await config.save();
+        await SystemConfig.findOneAndUpdate(
+            { key: 'vip_tiers' },
+            { value: JSON.stringify(tiers) },
+            { upsert: true, new: true }
+        );
         res.json({ message: 'VIP config updated successfully' });
     } catch (error) {
         res.status(500).json({ error: 'Failed to update VIP config' });
@@ -104,40 +109,32 @@ router.get('/mystery-boxes', async (_req: AuthRequest, res: Response): Promise<v
     }
 });
 
-router.post('/mystery-boxes', async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/mystery-boxes', validate(createMysteryBoxSchema), async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const { rewards } = req.body;
-        if (rewards && Array.isArray(rewards)) {
-            const totalProb = rewards.reduce((sum: number, r: any) => sum + (r.probability || 0), 0);
-            if (Math.abs(totalProb - 100) > 0.01) {
-                res.status(400).json({ error: 'Total probability must equal 100' });
-                return;
-            }
-        }
-
+        const frameDrop = req.body.frameDrop as { frameId: string; dropChance: number } | null | undefined;
+        if (frameDrop?.frameId) await assertMysteryBoxFrameDropAvailable(frameDrop.frameId, null);
         const box = await MysteryBox.create({ ...req.body, createdBy: req.userId });
+        if (frameDrop?.frameId) await syncMysteryBoxFrameDropAssignment(String(box._id), frameDrop.frameId);
         const populatedBox = await MysteryBox.findById(box._id).populate('rewards.specialItem');
         res.status(201).json({ box: populatedBox });
-    } catch (error) {
+    } catch (error: unknown) {
+        if (error instanceof AppError) { res.status(error.statusCode).json({ error: error.message, code: error.code }); return; }
         res.status(500).json({ error: 'Failed to create mystery box' });
     }
 });
 
-router.put('/mystery-boxes/:id', async (req: AuthRequest, res: Response): Promise<void> => {
+router.put('/mystery-boxes/:id', validate(updateMysteryBoxSchema), async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const { rewards } = req.body;
-        if (rewards && Array.isArray(rewards)) {
-            const totalProb = rewards.reduce((sum: number, r: any) => sum + (r.probability || 0), 0);
-            if (Math.abs(totalProb - 100) > 0.01) {
-                res.status(400).json({ error: 'Total probability must equal 100' });
-                return;
-            }
-        }
-
+        const frameDrop = req.body.frameDrop as { frameId: string; dropChance: number } | null | undefined;
+        if (frameDrop?.frameId) await assertMysteryBoxFrameDropAvailable(frameDrop.frameId, req.params.id);
         const box = await MysteryBox.findByIdAndUpdate(req.params.id, req.body, { new: true }).populate('rewards.specialItem');
         if (!box) { res.status(404).json({ error: 'Box not found' }); return; }
+        if (req.body.frameDrop !== undefined) {
+            await syncMysteryBoxFrameDropAssignment(String(box._id), frameDrop?.frameId ?? null);
+        }
         res.json({ box });
-    } catch (error) {
+    } catch (error: unknown) {
+        if (error instanceof AppError) { res.status(error.statusCode).json({ error: error.message, code: error.code }); return; }
         res.status(500).json({ error: 'Failed to update mystery box' });
     }
 });
@@ -145,8 +142,9 @@ router.put('/mystery-boxes/:id', async (req: AuthRequest, res: Response): Promis
 router.delete('/mystery-boxes/:id', async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         await MysteryBox.findByIdAndDelete(req.params.id);
+        await syncMysteryBoxFrameDropAssignment(req.params.id, null);
         res.json({ message: 'Mystery Box deleted' });
-    } catch (error) {
+    } catch {
         res.status(500).json({ error: 'Failed to delete mystery box' });
     }
 });
@@ -155,9 +153,9 @@ router.delete('/mystery-boxes/:id', async (req: AuthRequest, res: Response): Pro
 
 router.get('/user-inventory/:userId', async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const inventory = await UserInventory.findOne({ user: req.params.userId }).populate('items.specialItem items.mysteryBox');
-        res.json({ inventory: inventory ? inventory.items : [] });
-    } catch (error) {
+        const result = await getAdminUserWarehouseInventory(req.params.userId);
+        res.json(result);
+    } catch {
         res.status(500).json({ error: 'Failed to fetch user inventory' });
     }
 });
@@ -189,6 +187,11 @@ router.post('/inventory/grant', async (req: AuthRequest, res: Response): Promise
         }
 
         await inventory.save();
+        await notifyRewardReceived({
+            userId: String(userId),
+            title: '🎁 Quà tặng từ Admin',
+            message: `Bạn nhận được +${quantity} ${itemType === 'mystery_box' ? 'Rương bí ẩn' : 'vật phẩm đặc biệt'} vào Kho Đồ.${reason ? ` Lý do: ${reason}` : ''}`,
+        });
 
         console.log(`Admin ${req.userId} granted ${quantity} ${itemType} to user ${userId}. Reason: ${reason}`);
 

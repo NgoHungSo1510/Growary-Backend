@@ -1,12 +1,16 @@
 import mongoose from 'mongoose';
 import { getQuizLeaderboard } from '../../services/quizLeaderboardService';
+import * as lifecycleService from '../../services/quizEventLifecycleService';
 import { QuizEvent, QuizAttempt, User } from '../../models';
 import { AppError } from '../../middleware/errorHandler';
 
 jest.mock('../../models', () => ({
     QuizEvent: {
+        find: jest.fn(),
         findOne: jest.fn(),
         findById: jest.fn(),
+        findOneAndUpdate: jest.fn(),
+        updateMany: jest.fn(),
     },
     QuizAttempt: {
         aggregate: jest.fn(),
@@ -22,6 +26,9 @@ describe('Quiz Leaderboard Service', () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
+        (QuizEvent.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 0 });
+        (QuizEvent.findOneAndUpdate as jest.Mock).mockResolvedValue(null);
+        (QuizEvent.find as jest.Mock).mockResolvedValue([]);
     });
 
     it('throws QUIZ_NO_ACTIVE_EVENT when eventId missing and no active event', async () => {
@@ -31,6 +38,20 @@ describe('Quiz Leaderboard Service', () => {
             statusCode: 404,
             code: 'QUIZ_NO_ACTIVE_EVENT',
         });
+    });
+
+    it('uses getActiveQuizEvent (syncing lifecycle statuses) when eventId is omitted', async () => {
+        const activeId = new mongoose.Types.ObjectId();
+        const spy = jest
+            .spyOn(lifecycleService, 'getActiveQuizEvent')
+            .mockResolvedValue({ _id: activeId } as never);
+        (QuizAttempt.aggregate as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+        const result = await getQuizLeaderboard(null, currentUserId);
+
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(result.eventId).toBe(activeId.toString());
+        spy.mockRestore();
     });
 
     it('assigns competition ranks 1, 2, 2, 4 for tied scores', async () => {

@@ -6,53 +6,42 @@ import type {
     PassReward,
     PassTrackType,
     SeasonPassActionResponse,
+    SeasonPassTier,
 } from '../shared/seasonPass';
 import { AppError } from '../middleware/errorHandler';
 import { processLevelUp } from './levelService';
-import {
-    PASS_ELITE_BONUS_XP,
-    PASS_ELITE_FREE_VIP_TIER,
-    PASS_ELITE_UNLOCK_COST,
-    calculateLevelMetrics,
-    canWithdrawVaultAt,
-    getSeasonRankInfo,
-} from '../utils/seasonPassConfig';
-import {
-    ensureUserPassProgress,
-    getCurrentSeasonPass,
-    toProgressDTO,
-} from './seasonPassService';
+import { PASS_ELITE_BONUS_XP, PASS_ELITE_FREE_VIP_TIER, PASS_ELITE_UNLOCK_COST, calculateLevelMetrics, canWithdrawVaultAt, getSeasonRankInfo } from '../utils/seasonPassConfig';
+import { ensureUserPassProgress, getCurrentSeasonPass, toProgressDTO } from './seasonPassService';
 import { awardPassXp } from './seasonPassProgressionService';
+import { recordCoinSpending } from './vipService';
+import { notifyRewardReceived } from './rewardNotificationService';
+import { equipAvatarFrame, grantAvatarFrameToUser } from './avatarFrameService';
 
-const FALLBACK_BOX_COINS: Record<PassBoxRarity, number> = {
-    common: 50,
-    rare: 100,
-    epic: 150,
-    legendary: 250,
+const sendPassRewardNotice = (userId: string, title: string, g: PassGrantedRewards): Promise<void> => {
+    const parts = [g.coins > 0 ? `+${g.coins} Xu` : '', g.xp > 0 ? `+${g.xp} XP` : '', g.gachaTickets > 0 ? `+${g.gachaTickets} Vé` : '', g.mysteryBoxes > 0 ? `+${g.mysteryBoxes} Rương` : '', g.passXpAdded > 0 ? `+${g.passXpAdded} Pass XP` : '', g.avatarFrameIds.length > 0 ? `+Khung Avatar` : ''].filter(Boolean);
+    return notifyRewardReceived({ userId, title, message: parts.length > 0 ? `Nhận: ${parts.join(', ')}.` : title });
 };
 
+const FALLBACK_BOX_COINS: Record<PassBoxRarity, number> = { common: 50, rare: 100, epic: 150, legendary: 250 };
+
 const emptyGranted = (claimedCount = 0): PassGrantedRewards => ({
-    coins: 0,
-    xp: 0,
-    gachaTickets: 0,
-    mysteryBoxes: 0,
-    avatarFrameIds: [],
-    passXpAdded: 0,
-    vaultCoinsAdded: 0,
-    claimedCount,
+    coins: 0, xp: 0, gachaTickets: 0, mysteryBoxes: 0, avatarFrameIds: [], passXpAdded: 0, vaultCoinsAdded: 0, claimedCount,
 });
 
 const buildActionResponse = (
     message: string,
     progressDoc: IUserPassProgress,
-    grantedRewards: PassGrantedRewards
+    grantedRewards: PassGrantedRewards,
+    tiers?: SeasonPassTier[],
+    remainingCoins?: number
 ): SeasonPassActionResponse => {
-    const progress = toProgressDTO(progressDoc);
+    const progress = toProgressDTO(progressDoc, tiers);
     return {
         message,
         progress,
         rankInfo: getSeasonRankInfo(progress.currentLevel),
         grantedRewards,
+        ...(typeof remainingCoins === 'number' ? { remainingCoins } : {}),
     };
 };
 
@@ -80,16 +69,32 @@ export async function grantPassRewards(
     rewards: PassReward[]
 ): Promise<PassGrantedRewards> {
     const granted = emptyGranted(rewards.length);
-    let totalXp = 0;
+    let pendingCoins = 0;
+    let pendingTickets = 0;
+    let pendingXp = 0;
 
     for (const reward of rewards) {
-        if (reward.type === 'coins') granted.coins += reward.amount;
-        else if (reward.type === 'gacha_ticket') granted.gachaTickets += reward.amount;
-        else if (reward.type === 'xp') {
-            totalXp += reward.amount;
+        if (reward.type === 'coins') {
+            granted.coins += reward.amount;
+            pendingCoins += reward.amount;
+        } else if (reward.type === 'gacha_ticket') {
+            granted.gachaTickets += reward.amount;
+            pendingTickets += reward.amount;
+        } else if (reward.type === 'xp') {
+            pendingXp += reward.amount;
             granted.xp += reward.amount;
         } else if (reward.type === 'avatar_frame' && reward.frameId) {
-            granted.avatarFrameIds.push(reward.frameId);
+            // grantAvatarFrameToUser already credits duplicate conversion rewards to User in DB
+            const frameRes = await grantAvatarFrameToUser(userId, reward.frameId, 'Sổ Sứ Mệnh', {
+                skipNotification: true,
+            });
+            if (frameRes.granted) {
+                granted.avatarFrameIds.push(reward.frameId);
+            } else if (frameRes.conversion) {
+                granted.coins += frameRes.conversion.coins;
+                granted.gachaTickets += frameRes.conversion.tickets;
+                granted.xp += frameRes.conversion.xp;
+            }
         } else if (reward.type === 'mystery_box') {
             const rarity: PassBoxRarity = reward.boxRarity ?? 'common';
             const box = reward.boxId
@@ -99,29 +104,25 @@ export async function grantPassRewards(
                 await addMysteryBoxToInventory(userId, box._id, reward.amount);
                 granted.mysteryBoxes += reward.amount;
             } else {
-                granted.coins += reward.amount * FALLBACK_BOX_COINS[rarity];
+                const fallbackCoins = reward.amount * FALLBACK_BOX_COINS[rarity];
+                granted.coins += fallbackCoins;
+                pendingCoins += fallbackCoins;
             }
         }
     }
 
     const incFields: Record<string, number> = {};
-    if (granted.coins > 0) incFields.coins = granted.coins;
-    if (granted.gachaTickets > 0) incFields.gachaTickets = granted.gachaTickets;
+    if (pendingCoins > 0) incFields.coins = pendingCoins;
+    if (pendingTickets > 0) incFields.gachaTickets = pendingTickets;
 
-    const updateDoc: Record<string, unknown> = {};
-    if (Object.keys(incFields).length > 0) updateDoc.$inc = incFields;
-    if (granted.avatarFrameIds.length > 0) {
-        updateDoc.$addToSet = { unlockedAvatarFrames: { $each: granted.avatarFrameIds } };
-        updateDoc.$set = { avatarFrame: granted.avatarFrameIds[granted.avatarFrameIds.length - 1] };
-    }
-    if (Object.keys(updateDoc).length > 0) await User.findByIdAndUpdate(userId, updateDoc);
+    if (Object.keys(incFields).length > 0) await User.findByIdAndUpdate(userId, { $inc: incFields });
 
-    if (totalXp > 0) {
+    if (pendingXp > 0) {
         const user = await User.findById(userId);
         if (user) {
-            user.currentPoints = (user.currentPoints ?? 0) + totalXp;
-            user.totalPointsEarned = (user.totalPointsEarned ?? 0) + totalXp;
-            await processLevelUp(user, totalXp);
+            user.currentPoints = (user.currentPoints ?? 0) + pendingXp;
+            user.totalPointsEarned = (user.totalPointsEarned ?? 0) + pendingXp;
+            await processLevelUp(user, pendingXp);
             await user.save();
         }
     }
@@ -157,17 +158,12 @@ export async function unlockElitePass(userId: string): Promise<SeasonPassActionR
     const via: 'vip' | 'coins' = isVipFree ? 'vip' : 'coins';
     const eliteCost = season.eliteUnlockCost ?? PASS_ELITE_UNLOCK_COST;
     const bonusXp = season.eliteBonusXp ?? PASS_ELITE_BONUS_XP;
+    let remainingCoins: number | undefined = user.coins;
 
     if (!isVipFree) {
         const charged = await User.findOneAndUpdate(
             { _id: userId, coins: { $gte: eliteCost } },
-            {
-                $inc: {
-                    coins: -eliteCost,
-                    totalCoinsSpent: eliteCost,
-                    monthlySpending: eliteCost,
-                },
-            },
+            { $inc: { coins: -eliteCost } },
             { new: true }
         );
         if (!charged) {
@@ -177,6 +173,13 @@ export async function unlockElitePass(userId: string): Promise<SeasonPassActionR
             );
             throw new AppError(400, `Không đủ ${eliteCost.toLocaleString('vi-VN')} Xu để mở khóa Sổ Tinh Anh`, 'INSUFFICIENT_COINS');
         }
+        remainingCoins = charged.coins;
+        await recordCoinSpending({
+            userId,
+            grossSpent: eliteCost,
+            netCoinsPaid: eliteCost,
+            vipTierBeforeSpend: user.vipTier ?? 0,
+        });
     }
 
     await UserPassProgress.updateOne({ _id: locked._id }, { $set: { eliteUnlockedVia: via } });
@@ -190,11 +193,9 @@ export async function unlockElitePass(userId: string): Promise<SeasonPassActionR
         },
     ]);
 
-    return buildActionResponse('Mở khóa Sổ Tinh Anh thành công!', afterXp, {
-        ...frameRes,
-        passXpAdded: PASS_ELITE_BONUS_XP,
-        claimedCount: 1,
-    });
+    const eliteGranted: PassGrantedRewards = { ...frameRes, passXpAdded: bonusXp, claimedCount: 1 };
+    await sendPassRewardNotice(userId, '👑 Mở khóa Sổ Tinh Anh!', eliteGranted);
+    return buildActionResponse('Mở khóa Sổ Tinh Anh thành công!', afterXp, eliteGranted, season.tiers, remainingCoins);
 }
 
 /** Atomically claim a single Free or Elite tier reward after validating level & unlock state. */
@@ -233,7 +234,8 @@ export async function claimTierReward(
     }
 
     const granted = await grantPassRewards(userId, [reward]);
-    return buildActionResponse(`Đã nhận thưởng Cấp ${level}!`, updated, granted);
+    await sendPassRewardNotice(userId, `🎫 Quà Sổ Tay Cấp ${level}`, granted);
+    return buildActionResponse(`Đã nhận thưởng Cấp ${level}!`, updated, granted, season.tiers);
 }
 
 /** Atomically claim all reachable & unclaimed Free and Elite tier rewards in one action. */
@@ -260,7 +262,12 @@ export async function claimAllAvailableRewards(userId: string): Promise<SeasonPa
     }
 
     if (rewards.length === 0) {
-        return buildActionResponse('Không có phần thưởng nào khả dụng để nhận', progress, emptyGranted(0));
+        return buildActionResponse(
+            'Không có phần thưởng nào khả dụng để nhận',
+            progress,
+            emptyGranted(0),
+            season.tiers
+        );
     }
 
     const filter: Record<string, unknown> = { _id: progress._id };
@@ -280,14 +287,15 @@ export async function claimAllAvailableRewards(userId: string): Promise<SeasonPa
     }
 
     const granted = await grantPassRewards(userId, rewards);
-    return buildActionResponse(`Đã nhận ${rewards.length} phần thưởng!`, updated, granted);
+    await sendPassRewardNotice(userId, `🎫 Nhận ${rewards.length} phần thưởng Sổ Tay`, granted);
+    return buildActionResponse(`Đã nhận ${rewards.length} phần thưởng!`, updated, granted, season.tiers);
 }
 
 /** Atomically claim all earned Prestige Overcap Legendary Mystery Boxes (capped at 10/season). */
 export async function claimOverflowChests(userId: string): Promise<SeasonPassActionResponse> {
     const season = await getCurrentSeasonPass();
     const progress = await ensureUserPassProgress(userId, season._id);
-    const metrics = calculateLevelMetrics(progress.totalPassXp ?? 0);
+    const metrics = calculateLevelMetrics(progress.totalPassXp ?? 0, season.tiers);
     const unclaimed = metrics.overflowChestsEarned - (progress.claimedOverflowChests ?? 0);
 
     if (unclaimed <= 0) {
@@ -307,7 +315,8 @@ export async function claimOverflowChests(userId: string): Promise<SeasonPassAct
         { type: 'mystery_box', amount: unclaimed, label: 'Rương Vô Cực Vượt Cấp', boxRarity: 'legendary' },
     ]);
     granted.claimedCount = unclaimed;
-    return buildActionResponse(`Đã nhận ${unclaimed} Rương Vô Cực!`, updated, granted);
+    await sendPassRewardNotice(userId, `🎁 Nhận ${unclaimed} Rương Vô Cực`, granted);
+    return buildActionResponse(`Đã nhận ${unclaimed} Rương Vô Cực!`, updated, granted, season.tiers);
 }
 
 /**
@@ -350,48 +359,29 @@ export async function withdrawVault(
     }
 
     const withdrawn = preDoc.vaultCoins;
-    await User.findByIdAndUpdate(userId, { $inc: { coins: withdrawn } });
+    const updatedUser = await User.findByIdAndUpdate(
+        userId,
+        { $inc: { coins: withdrawn } },
+        { new: true }
+    );
 
     const dto = {
-        ...toProgressDTO(preDoc),
+        ...toProgressDTO(preDoc, season.tiers),
         vaultCoins: 0,
         vaultWithdrawnTotal: (preDoc.vaultWithdrawnTotal ?? 0) + withdrawn,
     };
 
     const granted = emptyGranted(1);
     granted.coins = withdrawn;
+    await sendPassRewardNotice(userId, '🏦 Rút Két Sắt Sổ Tay', granted);
     return {
         message: `Đã rút ${withdrawn} Xu từ Két Sắt về ví!`,
         progress: dto,
         rankInfo: getSeasonRankInfo(dto.currentLevel),
         grantedRewards: granted,
+        ...(typeof updatedUser?.coins === 'number' ? { remainingCoins: updatedUser.coins } : {}),
     };
 }
 
-/** Equip an unlocked seasonal avatar frame (or pass `null` to unequip). */
-export async function equipAvatarFrame(
-    userId: string,
-    frameId: string | null
-): Promise<{ avatarFrame: string | null }> {
-    if (frameId !== null) {
-        const user = await User.findById(userId);
-        if (!user) {
-            throw new AppError(404, 'Không tìm thấy người dùng', 'USER_NOT_FOUND');
-        }
-        const unlocked = user.unlockedAvatarFrames ?? [];
-        if (!unlocked.includes(frameId)) {
-            throw new AppError(403, 'Bạn chưa mở khóa khung avatar này', 'FRAME_LOCKED');
-        }
-    }
-
-    const updated = await User.findByIdAndUpdate(
-        userId,
-        { $set: { avatarFrame: frameId } },
-        { new: true }
-    );
-    if (!updated) {
-        throw new AppError(404, 'Không tìm thấy người dùng', 'USER_NOT_FOUND');
-    }
-    return { avatarFrame: updated.avatarFrame ?? null };
-}
+export { equipAvatarFrame };
 

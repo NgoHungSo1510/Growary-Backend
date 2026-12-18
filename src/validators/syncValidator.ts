@@ -10,6 +10,7 @@ export const offlineActionItemSchema = z.object({
         'PURCHASE_REWARD',
         'BOSS_ATTACK',
         'CLAIM_PASS_REWARD',
+        'WITHDRAW_VAULT',
         'QUIZ_OFFLINE_ATTEMPT',
         'GACHA_OFFLINE_SPIN',
         'OPEN_MYSTERY_BOX_OFFLINE',

@@ -6,7 +6,18 @@ import { processLevelUp } from '../services/levelService';
 import * as gachaRevampService from '../services/gachaRevampService';
 import * as seasonPassHooks from '../services/seasonPassHooks';
 import { evaluateUserGachaTierDecay } from '../services/gachaTierService';
-import { GachaItemRarity } from '@shared';
+import {
+    buildKeyProgress,
+    getGachaTierKeyConfig,
+    selectGachaSpinItem,
+} from '../services/gachaKeyService';
+import {
+    formatGachaItemDTO,
+    grantGachaWarehouseReward,
+    loadRewardFrameMap,
+} from '../services/gachaWheelAdminService';
+import { grantAvatarFrameToUser } from '../services/avatarFrameService';
+import { GachaItemRarity, GrantAvatarFrameResultDTO } from '@shared';
 
 function seededRandom(seed: number) {
     const x = Math.sin(seed) * 10000;
@@ -45,15 +56,22 @@ export const getGachaItems = async (
             return;
         }
         await evaluateUserGachaTierDecay(user);
-        let items = await GachaItem.find({ isActive: true, tier: user.gachaTier }).lean();
+        let items = await GachaItem.find({ isActive: true, tier: user.gachaTier })
+            .populate('rewardId mysteryBoxId specialItemId')
+            .lean();
         if (items.length === 0 && user.gachaTier > 1) {
             const highestItem = await GachaItem.findOne({ isActive: true }).sort({ tier: -1 }).lean();
             if (highestItem) {
-                items = await GachaItem.find({ isActive: true, tier: highestItem.tier }).lean();
+                items = await GachaItem.find({ isActive: true, tier: highestItem.tier })
+                    .populate('rewardId mysteryBoxId specialItemId')
+                    .lean();
             }
         }
-        items = shuffleDaily(items);
-        res.json({ items, currentTier: user.gachaTier });
+        const frameMap = await loadRewardFrameMap(items);
+        const formattedItems = shuffleDaily(items.map((item) => formatGachaItemDTO(item, frameMap)));
+        const keyConfig = await getGachaTierKeyConfig();
+        const keyProgress = buildKeyProgress(user.gachaTier, user.gachaSpinsInTier || 0, keyConfig);
+        res.json({ items: formattedItems, currentTier: user.gachaTier, keyProgress });
     } catch (error) {
         next(error);
     }
@@ -177,7 +195,7 @@ export const spinGacha = async (
         let availableItems = await GachaItem.find({
             isActive: true,
             tier: user.gachaTier,
-        }).populate('rewardId');
+        }).populate('rewardId mysteryBoxId specialItemId');
 
         if (availableItems.length === 0 && user.gachaTier > 1) {
             const highestItem = await GachaItem.findOne({ isActive: true }).sort({ tier: -1 }).lean();
@@ -185,7 +203,7 @@ export const spinGacha = async (
                 availableItems = await GachaItem.find({
                     isActive: true,
                     tier: highestItem.tier,
-                }).populate('rewardId');
+                }).populate('rewardId mysteryBoxId specialItemId');
             }
         }
 
@@ -194,20 +212,17 @@ export const spinGacha = async (
             return;
         }
 
-        const totalWeight = availableItems.reduce((sum, item) => sum + item.probability, 0);
-        let randomNum = Math.random() * totalWeight;
-        let selectedItem = availableItems[0];
-
-        for (const item of availableItems) {
-            randomNum -= item.probability;
-            if (randomNum <= 0) {
-                selectedItem = item;
-                break;
-            }
-        }
+        const keyConfig = await getGachaTierKeyConfig();
+        const nextSpin = (user.gachaSpinsInTier || 0) + 1;
+        const { selectedItem, triggeredPity, isKeyItem } = selectGachaSpinItem(
+            availableItems,
+            user.gachaTier,
+            nextSpin,
+            keyConfig
+        );
 
         user.gachaTickets -= 1;
-        let grantedItemDetails = null;
+        let grantedItemDetails: Record<string, unknown> | null = null;
 
         if (selectedItem.type === 'coins' && selectedItem.value) {
             user.coins += selectedItem.value;
@@ -233,16 +248,49 @@ export const spinGacha = async (
             });
             await voucher.save();
             grantedItemDetails = reward;
+        } else if (selectedItem.type === 'mystery_box' || selectedItem.type === 'special_item') {
+            const warehouseResult = await grantGachaWarehouseReward(user._id.toString(), selectedItem);
+            grantedItemDetails = {
+                ...warehouseResult,
+                itemType: selectedItem.type,
+                rewardForm: selectedItem.rewardForm,
+                quantity: selectedItem.quantity ?? 1,
+            };
         }
 
         let tierUpgraded = false;
-        if (selectedItem.rarity === 'legend' && selectedItem.tier === user.gachaTier) {
+        if (
+            isKeyItem &&
+            selectedItem.tier === user.gachaTier &&
+            user.gachaTier < keyConfig.maxTier
+        ) {
             user.gachaTier += 1;
+            user.gachaSpinsInTier = 0;
             user.gachaTierEnteredAt = new Date();
             tierUpgraded = true;
+        } else {
+            user.gachaSpinsInTier = nextSpin;
         }
 
         await user.save();
+        const keyProgress = buildKeyProgress(user.gachaTier, user.gachaSpinsInTier || 0, keyConfig);
+
+        let frameGrant: GrantAvatarFrameResultDTO | null = null;
+        if (selectedItem.rewardFrameId) {
+            const sourceLabel = selectedItem.isTierKey
+                ? `Chìa Khóa Tầng ${selectedItem.tier} Vòng Quay`
+                : `Vòng Quay Tầng ${selectedItem.tier}`;
+            frameGrant = await grantAvatarFrameToUser(
+                user._id.toString(),
+                selectedItem.rewardFrameId,
+                sourceLabel
+            );
+        }
+
+        const wonItemFrameMap = frameGrant?.frame
+            ? new Map([[frameGrant.frame.frameId, frameGrant.frame]])
+            : await loadRewardFrameMap([selectedItem]);
+        const wonItemDto = formatGachaItemDTO(selectedItem, wonItemFrameMap);
 
         await GachaHistory.create({
             userId: user._id,
@@ -250,9 +298,11 @@ export const spinGacha = async (
             itemDetails: {
                 name: selectedItem.name,
                 type: selectedItem.type,
-                value: selectedItem.value,
+                value: selectedItem.value ?? selectedItem.quantity ?? 1,
                 rarity: selectedItem.rarity,
                 tier: selectedItem.tier,
+                rewardForm: selectedItem.rewardForm,
+                imageUrl: wonItemDto.imageUrl,
             },
         });
 
@@ -275,17 +325,22 @@ export const spinGacha = async (
         const xpWon = selectedItem.type === 'xp' ? (selectedItem.value || 0) : 0;
         await seasonPassHooks.onGachaSpun(user._id.toString(), coinsWon, xpWon);
 
+        const conv = frameGrant?.convertedDuplicate ? frameGrant.conversion : undefined;
         res.json({
             success: true,
-            wonItem: selectedItem,
+            wonItem: wonItemDto,
             grantedItemDetails,
             tierUpgraded,
+            triggeredPity,
             scoreGained,
+            keyProgress,
+            frameGrant,
             newStats: {
-                coins: user.coins,
-                xp: user.xp,
-                gachaTickets: user.gachaTickets,
+                coins: user.coins + (conv?.coins ?? 0),
+                xp: user.xp + (conv?.xp ?? 0),
+                gachaTickets: user.gachaTickets + (conv?.tickets ?? 0),
                 gachaTier: user.gachaTier,
+                gachaSpinsInTier: user.gachaSpinsInTier ?? 0,
             },
         });
     } catch (error) {

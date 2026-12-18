@@ -32,15 +32,20 @@ jest.mock('../../models', () => ({
     },
     QuizEvent: {
         findOne: jest.fn(),
+        findById: jest.fn(),
+        updateMany: jest.fn(),
+        findOneAndUpdate: jest.fn(),
     },
     QuizTopic: {
         find: jest.fn(),
     },
     QuizQuestion: {
         find: jest.fn(),
+        aggregate: jest.fn(),
     },
     QuizAttempt: {
         create: jest.fn(),
+        countDocuments: jest.fn(),
     },
     User: {
         findById: jest.fn(),
@@ -212,12 +217,12 @@ describe('Task 2: Boss Overflow, Offline Quiz & Multi-Subsystem Batch Processor'
         const q1Id = new mongoose.Types.ObjectId().toString();
 
         it('should generate offline quiz pack with hashed answers', async () => {
-            (QuizEvent.findOne as jest.Mock).mockResolvedValueOnce({
+            const activeEventDoc = {
                 _id: eventId,
                 title: 'Weekly Quiz',
                 description: 'Test Quiz',
                 status: 'active',
-                startTime: new Date(),
+                startTime: new Date(Date.now() - 60_000),
                 endTime: new Date(Date.now() + 86400000),
                 colorBg: '#2563EB',
                 colorIcon: '#FFFFFF',
@@ -226,7 +231,9 @@ describe('Task 2: Boss Overflow, Offline Quiz & Multi-Subsystem Batch Processor'
                 rewardPerCorrect: 10,
                 maxAttemptsPerUser: 3,
                 attemptCooldownHours: 6,
-            });
+            };
+            (QuizEvent.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 0 });
+            (QuizEvent.findOne as jest.Mock).mockResolvedValue(activeEventDoc);
 
             (QuizTopic.find as jest.Mock).mockReturnValueOnce({
                 limit: jest.fn().mockResolvedValueOnce([
@@ -241,16 +248,14 @@ describe('Task 2: Boss Overflow, Offline Quiz & Multi-Subsystem Batch Processor'
                 ]),
             });
 
-            (QuizQuestion.find as jest.Mock).mockReturnValueOnce({
-                limit: jest.fn().mockResolvedValueOnce([
-                    {
-                        _id: q1Id,
-                        question: 'What is H2O?',
-                        options: ['Water', 'Oxygen', 'Hydrogen', 'Carbon'],
-                        correctIndex: 0,
-                    },
-                ]),
-            });
+            (QuizQuestion.aggregate as jest.Mock).mockResolvedValueOnce([
+                {
+                    _id: q1Id,
+                    question: 'What is H2O?',
+                    options: ['Water', 'Oxygen', 'Hydrogen', 'Carbon'],
+                    correctIndex: 0,
+                },
+            ]);
 
             const pack = await getOfflineQuizPackForUser(userId);
             expect(pack.hasActiveEvent).toBe(true);
@@ -270,7 +275,7 @@ describe('Task 2: Boss Overflow, Offline Quiz & Multi-Subsystem Batch Processor'
             };
             (User.findById as jest.Mock).mockResolvedValue(mockUser);
 
-            (QuizEvent.findOne as jest.Mock).mockResolvedValueOnce({
+            (QuizEvent.findById as jest.Mock).mockResolvedValueOnce({
                 _id: eventId,
                 rewardPerCorrect: 10,
                 questionsPerAttempt: 1,
@@ -283,6 +288,7 @@ describe('Task 2: Boss Overflow, Offline Quiz & Multi-Subsystem Batch Processor'
                 },
             ]);
 
+            (QuizAttempt.countDocuments as jest.Mock).mockResolvedValueOnce(0);
             (QuizAttempt.create as jest.Mock).mockResolvedValueOnce({
                 _id: new mongoose.Types.ObjectId().toString(),
             });

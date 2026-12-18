@@ -25,7 +25,7 @@ export { BossCollection, IBossCollection } from './BossCollection';
 export { UserBossCollection, IUserBossCollection } from './UserBossCollection';
 export { SystemConfig, ISystemConfig } from './SystemConfig';
 export { UserInventory, IUserInventory, IInventoryItem } from './UserInventory';
-export { MysteryBox, IMysteryBox, IMysteryBoxReward } from './MysteryBox';
+export { MysteryBox, IMysteryBox, IMysteryBoxReward, IMysteryBoxFrameDrop } from './MysteryBox';
 export { default as SpecialItem, ISpecialItem } from './SpecialItem';
 export { ShopEvent, IShopEvent } from './ShopEvent';
 export { SpecialItemConfig, ISpecialItemConfig } from './SpecialItemConfig';
@@ -34,3 +34,4 @@ export { GachaLeaderboard, IGachaLeaderboard, LeaderboardRarity } from './GachaL
 export { SeasonPass, ISeasonPass } from './SeasonPass';
 export { UserPassProgress, IUserPassProgress, IUserQuestState } from './UserPassProgress';
 export { ProcessedAction, IProcessedAction } from './ProcessedAction';
+export { AvatarFrame, IAvatarFrame, IWeeklyRewardFrame } from './AvatarFrame';

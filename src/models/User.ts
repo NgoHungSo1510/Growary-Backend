@@ -17,6 +17,7 @@ export interface IUser extends Document {
     xp: number;
     level: number;
     gachaTier: number;
+    gachaSpinsInTier?: number;
     gachaTierEnteredAt?: Date;
     currentPoints: number;
     totalPointsEarned: number;
@@ -33,6 +34,8 @@ export interface IUser extends Document {
     lastStreakRestoreMonth?: string | null;
     streakGracePeriod?: boolean;
     missedStreakDate?: Date | null;
+    streakRescueDeadline?: Date | null;
+    streakShieldLastUsedDate?: Date | null;
     pendingPenalties: {
         questId?: mongoose.Types.ObjectId;
         questTitle?: string;
@@ -130,6 +133,11 @@ const UserSchema = new Schema<IUser>(
             type: Number,
             default: 1,
         },
+        gachaSpinsInTier: {
+            type: Number,
+            default: 0,
+            min: 0,
+        },
         gachaTierEnteredAt: {
             type: Date,
             default: Date.now,
@@ -183,6 +191,14 @@ const UserSchema = new Schema<IUser>(
             type: Date,
             default: null,
         },
+        streakRescueDeadline: {
+            type: Date,
+            default: null,
+        },
+        streakShieldLastUsedDate: {
+            type: Date,
+            default: null,
+        },
         pendingPenalties: [
             {
                 questId: { type: Schema.Types.ObjectId, ref: 'TaskTemplate' },
@@ -202,5 +218,6 @@ const UserSchema = new Schema<IUser>(
 );
 
 // Index for faster queries
+UserSchema.index({ unlockedAvatarFrames: 1 });
 
 export const User = mongoose.model<IUser>('User', UserSchema);

@@ -1,9 +1,11 @@
-import { Router, Response } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import { User } from '../../models';
 import { AuthRequest } from '../../middleware/auth';
 import { escapeRegex } from '../../constants';
 import { processLevelUp } from '../../services/levelService';
+import { getAdminUserProfileDetail } from '../../services/adminUserProfileService';
+import { notifyRewardReceived } from '../../services/rewardNotificationService';
 import { validate } from '../../middleware/validate';
 import { adjustPointsSchema, updateUserSchema, ALLOWED_USER_SORTS } from '../../validators/userValidator';
 
@@ -53,6 +55,15 @@ router.get('/users/:id', async (req: AuthRequest, res: Response): Promise<void> 
     }
 });
 
+router.get('/users/:id/profile', async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const profile = await getAdminUserProfileDetail(req.params.id);
+        res.json(profile);
+    } catch (error) {
+        next(error);
+    }
+});
+
 router.patch('/users/:id/points', validate(adjustPointsSchema), async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const { amount, reason } = req.body;
@@ -76,6 +87,13 @@ router.patch('/users/:id/points', validate(adjustPointsSchema), async (req: Auth
         if (amount > 0) user.totalPointsEarned += amount;
         if (user.currentPoints < 0) user.currentPoints = 0;
         await user.save();
+        if (amount > 0) {
+            await notifyRewardReceived({
+                userId: user._id.toString(),
+                title: '🪙 Quà cộng điểm từ Admin',
+                message: `Bạn được cộng +${amount} Xu & EXP.${reason ? ` Lý do: ${reason}` : ''}`,
+            });
+        }
 
         console.log(`Admin ${req.userId} adjusted ${user.username} points by ${amount}. Reason: ${reason || 'N/A'}`);
         res.json({ user, message: `Points adjusted by ${amount}` });

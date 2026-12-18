@@ -182,12 +182,13 @@ export async function getMyProgress(
         withdrawLevel: season.vaultWithdrawLevel,
         lastDays: season.vaultLastDays,
     });
+    const freeVipTier = season.eliteFreeVipTier ?? PASS_ELITE_FREE_VIP_TIER;
     return {
         season: toSeasonDTO(season),
         progress,
         rankInfo,
         quests,
-        canUnlockEliteFreeByVip: !progress.isEliteUnlocked && (user?.vipTier ?? 0) >= PASS_ELITE_FREE_VIP_TIER,
+        canUnlockEliteFreeByVip: !progress.isEliteUnlocked && (user?.vipTier ?? 0) >= freeVipTier,
         canWithdrawVault: vaultCheck.allowed,
         vaultUnlockReason: vaultCheck.reason,
         unclaimedOvercapChests: Math.max(0, progress.overflowChestsEarned - progress.claimedOverflowChests),
@@ -219,7 +220,7 @@ export async function getSeasonLeaderboard(
         const doc = docs[i];
         const u = doc.user as unknown as PopulatedPassUser | null;
         if (!u || typeof u !== 'object' || !('_id' in u)) continue;
-        const metrics = calculateLevelMetrics(doc.totalPassXp ?? 0);
+        const metrics = calculateLevelMetrics(doc.totalPassXp ?? 0, season.tiers);
         leaderboard.push({
             rank: i + 1,
             userId: u._id.toString(),

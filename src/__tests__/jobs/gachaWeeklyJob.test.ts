@@ -128,10 +128,14 @@ describe('gachaWeeklyJob', () => {
         };
         (GachaWeeklyEvent.findOneAndUpdate as jest.Mock).mockResolvedValueOnce(mockEvent);
 
+        const uid1 = '507f1f77bcf86cd799439011';
+        const uid2 = '507f1f77bcf86cd799439012';
+        const uid3 = '507f1f77bcf86cd799439013';
+
         const mockEntries = [
-            { userId: 'u1', totalScore: 350 },
-            { userId: 'u2', totalScore: 210 },
-            { userId: 'u3', totalScore: 90 },
+            { userId: uid1, totalScore: 350 },
+            { userId: uid2, totalScore: 210 },
+            { userId: uid3, totalScore: 90 },
         ];
         const mockFindChain = {
             sort: jest.fn().mockReturnThis(),
@@ -140,7 +144,7 @@ describe('gachaWeeklyJob', () => {
         (GachaLeaderboard.find as jest.Mock).mockReturnValueOnce(mockFindChain);
 
         const mockUser1 = {
-            _id: 'u1',
+            _id: uid1,
             username: 'UserOne',
             coins: 100,
             xp: 50,
@@ -148,7 +152,7 @@ describe('gachaWeeklyJob', () => {
             save: jest.fn().mockResolvedValue(true),
         };
         const mockUser2 = {
-            _id: 'u2',
+            _id: uid2,
             username: 'UserTwo',
             coins: 200,
             xp: 100,
@@ -156,7 +160,7 @@ describe('gachaWeeklyJob', () => {
             save: jest.fn().mockResolvedValue(true),
         };
         const mockUser3 = {
-            _id: 'u3',
+            _id: uid3,
             username: 'UserThree',
             coins: 50,
             xp: 20,
@@ -170,7 +174,7 @@ describe('gachaWeeklyJob', () => {
             .mockResolvedValueOnce(mockUser3);
 
         const mockInv1 = {
-            user: 'u1',
+            user: uid1,
             items: [],
             save: jest.fn().mockResolvedValue(true),
         };

@@ -3,6 +3,18 @@ import { QUIZ_QUESTION_TIME_SEC } from '../constants';
 
 const objectIdRegex = /^[0-9a-fA-F]{24}$/;
 const hexColorRegex = /^#[0-9A-Fa-f]{6}$/;
+const QUIZ_SUBJECT_VALUES = [
+    'english',
+    'history',
+    'geography',
+    'civics',
+    'literature',
+    'social',
+    'general',
+] as const;
+
+const optionalNonEmptyString = (schema: z.ZodTypeAny) =>
+    z.preprocess((val) => (val === '' || val === null ? undefined : val), schema.optional());
 
 /**
  * Zod validation schema for submitting an answer in a quiz attempt
@@ -44,6 +56,35 @@ export const quizLeaderboardQuerySchema = z.object({
         .optional(),
 });
 
+const weeklyRewardFrameSchema = z.object({
+    frameId: z.string().trim().min(1).max(80),
+    name: z.string().trim().min(1).max(100),
+    rarity: z.enum(['common', 'rare', 'epic', 'legend']),
+    visualMode: z.enum(['solid', 'split', 'themed', 'animated']).optional(),
+    colors: z.array(z.string().regex(hexColorRegex, 'Màu khung phải là mã Hex #RRGGBB')).max(6).optional(),
+    animationType: z.enum(['none', 'spin', 'pulse', 'shimmer']).optional(),
+    badgeIcon: z.string().trim().max(20).optional(),
+});
+
+const quizWeeklyRewardTierSchema = z.object({
+    box: z.object({
+        boxId: z.string().regex(objectIdRegex, 'boxId phải là MongoDB ObjectId').optional(),
+        name: z.string().trim().min(1, 'Tên rương là bắt buộc').max(120),
+        rarity: z.string().trim().min(1, 'Độ hiếm là bắt buộc').max(30),
+        color: z.string().regex(hexColorRegex, 'Màu rương phải là mã Hex #RRGGBB').optional(),
+    }),
+    coins: z.number().int().min(0).max(100000),
+    xp: z.number().int().min(0).max(100000),
+    tickets: z.number().int().min(0).max(1000),
+    frame: weeklyRewardFrameSchema.nullable().optional(),
+});
+
+export const quizWeeklyRewardsSchema = z.object({
+    top1: quizWeeklyRewardTierSchema,
+    top2: quizWeeklyRewardTierSchema,
+    top3: quizWeeklyRewardTierSchema,
+});
+
 /**
  * Zod validation schema for creating a quiz event (Admin)
  */
@@ -83,7 +124,8 @@ export const createQuizEventSchema = z
         colorBg: z.string().regex(hexColorRegex, 'Màu nền phải là mã Hex #RRGGBB').optional().default('#1E293B'),
         colorIcon: z.string().regex(hexColorRegex, 'Màu icon phải là mã Hex #RRGGBB').optional().default('#38BDF8'),
         iconName: z.string().max(50, 'Icon name tối đa 50 ký tự').optional().default('quiz'),
-        status: z.enum(['upcoming', 'active', 'completed']).optional().default('upcoming'),
+        status: z.enum(['upcoming', 'active', 'paused', 'completed']).optional().default('upcoming'),
+        weeklyRewards: quizWeeklyRewardsSchema.optional(),
     })
     .refine((data) => data.endTime > data.startTime, {
         message: 'Thời gian kết thúc phải sau thời gian bắt đầu',
@@ -106,7 +148,8 @@ export const updateQuizEventSchema = z
         colorBg: z.string().regex(hexColorRegex, 'Màu nền phải là mã Hex #RRGGBB').optional(),
         colorIcon: z.string().regex(hexColorRegex, 'Màu icon phải là mã Hex #RRGGBB').optional(),
         iconName: z.string().max(50).optional(),
-        status: z.enum(['upcoming', 'active', 'completed']).optional(),
+        status: z.enum(['upcoming', 'active', 'paused', 'completed']).optional(),
+        weeklyRewards: quizWeeklyRewardsSchema.nullable().optional(),
     })
     .refine(
         (data) => {
@@ -122,6 +165,45 @@ export const updateQuizEventSchema = z
     );
 
 /**
+ * Zod validation schema for updating weekly quiz auto-rotation config (Admin)
+ */
+export const updateQuizWeeklyConfigSchema = z.object({
+    autoRotateWeekly: z.boolean(),
+    defaultAttemptsPerDay: z.number().int().min(1).max(20),
+    defaultQuestionsPerAttempt: z.number().int().min(1).max(20),
+    defaultRewardPerCorrect: z.number().int().min(1).max(1000),
+});
+
+/**
+ * Zod validation schema for manually creating the current week's quiz contest (Admin)
+ */
+export const createWeeklyQuizEventSchema = z.object({
+    title: z.string().trim().min(3, 'Tiêu đề từ 3-120 ký tự').max(120, 'Tiêu đề tối đa 120 ký tự').optional(),
+    description: z.string().max(500, 'Mô tả tối đa 500 ký tự').optional(),
+    rewardPerCorrect: z.number().int().min(1).max(1000).optional(),
+    maxAttemptsPerUser: z.number().int().min(1).max(20).optional(),
+    attemptCooldownHours: z.number().min(0).max(168).optional(),
+    questionsPerAttempt: z.number().int().min(1).max(20).optional(),
+    weeklyRewards: quizWeeklyRewardsSchema.optional(),
+});
+
+/**
+ * Zod validation schema for scheduling a 3-month (12-week) weekly quiz series (Admin)
+ */
+export const scheduleThreeMonthQuizSchema = z.object({
+    startDate: z.coerce.date({ message: 'startDate không hợp lệ' }).optional(),
+    questionsPerAttempt: z.number().int('questionsPerAttempt phải là số nguyên').min(1).max(20).optional(),
+    rewardPerCorrect: z.number().int('rewardPerCorrect phải là số nguyên').min(1).max(1000).optional(),
+});
+
+/**
+ * Zod validation schema for transitioning a quiz event status (Admin)
+ */
+export const updateQuizEventStatusSchema = z.object({
+    status: z.enum(['upcoming', 'active', 'paused', 'completed']),
+});
+
+/**
  * Zod validation schema for creating a quiz topic (Admin)
  */
 export const createQuizTopicSchema = z.object({
@@ -134,12 +216,32 @@ export const createQuizTopicSchema = z.object({
     colorAccent: z.string().regex(hexColorRegex, 'Màu điểm nhấn phải là mã Hex #RRGGBB').optional().default('#2563EB'),
     iconName: z.string().max(50).optional().default('quiz'),
     isActive: z.boolean().optional().default(true),
+    subject: z.enum(QUIZ_SUBJECT_VALUES).optional().default('general'),
+    minGrade: z
+        .number({ message: 'minGrade phải là số' })
+        .int('minGrade phải là số nguyên')
+        .min(6, 'minGrade tối thiểu là 6')
+        .max(12, 'minGrade tối đa là 12')
+        .optional()
+        .default(8),
 });
 
 /**
  * Zod validation schema for updating a quiz topic (Admin)
  */
 export const updateQuizTopicSchema = createQuizTopicSchema.partial();
+
+/**
+ * Zod validation schema for listing quiz questions with filters & pagination (Admin)
+ */
+export const listQuizQuestionsQuerySchema = z.object({
+    topicId: optionalNonEmptyString(z.string().regex(objectIdRegex, 'topicId phải là MongoDB ObjectId hợp lệ')),
+    difficulty: optionalNonEmptyString(z.enum(['easy', 'medium', 'hard'])),
+    grade: optionalNonEmptyString(z.coerce.number().int().min(6).max(12)),
+    search: optionalNonEmptyString(z.string().trim().max(200)),
+    page: optionalNonEmptyString(z.coerce.number().int().min(1)).default(1),
+    limit: optionalNonEmptyString(z.coerce.number().int().min(1).max(100)).default(25),
+});
 
 /**
  * Zod validation schema for creating a quiz question (Admin)
@@ -171,6 +273,19 @@ export const createQuizQuestionSchema = z.object({
         .min(0, 'correctIndex tối thiểu là 0')
         .max(3, 'correctIndex tối đa là 3'),
     difficulty: z.enum(['easy', 'medium', 'hard']).optional().default('medium'),
+    grade: z
+        .number({ message: 'grade phải là số' })
+        .int('grade phải là số nguyên')
+        .min(6, 'grade tối thiểu là 6')
+        .max(12, 'grade tối đa là 12')
+        .optional(),
+    subject: z.enum(QUIZ_SUBJECT_VALUES).optional(),
+    explanation: z
+        .string()
+        .trim()
+        .min(5, 'Giải thích tối thiểu 5 ký tự')
+        .max(500, 'Giải thích tối đa 500 ký tự')
+        .optional(),
 });
 
 /**
@@ -188,4 +303,7 @@ export const updateQuizQuestionSchema = z.object({
         .optional(),
     correctIndex: z.number().int().min(0).max(3).optional(),
     difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
+    grade: z.number().int().min(6).max(12).optional(),
+    subject: z.enum(QUIZ_SUBJECT_VALUES).optional(),
+    explanation: z.string().trim().min(5).max(500).optional(),
 });

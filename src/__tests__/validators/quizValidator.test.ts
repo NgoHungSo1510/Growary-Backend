@@ -2,6 +2,7 @@ import {
     submitQuizAnswerSchema,
     completeQuizSchema,
     createQuizEventSchema,
+    updateQuizEventSchema,
     createQuizQuestionSchema,
 } from '../../validators/quizValidator';
 
@@ -139,6 +140,19 @@ describe('Quiz Validator Layer', () => {
                 endTime: '2026-10-25T10:00',
             });
             expect(result.success).toBe(false);
+        });
+    });
+
+    describe('updateQuizEventSchema', () => {
+        it('accepts weeklyRewards: null to clear Top 3 weekly rewards on update', () => {
+            const result = updateQuizEventSchema.safeParse({
+                title: 'Updated Quiz',
+                weeklyRewards: null,
+            });
+            expect(result.success).toBe(true);
+            if (result.success) {
+                expect(result.data.weeklyRewards).toBeNull();
+            }
         });
     });
 

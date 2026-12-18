@@ -19,10 +19,13 @@ import { AppError } from '../../middleware/errorHandler';
 jest.mock('../../models', () => ({
     QuizEvent: {
         find: jest.fn(),
+        findOne: jest.fn(),
         findById: jest.fn(),
         create: jest.fn(),
         findByIdAndUpdate: jest.fn(),
         findByIdAndDelete: jest.fn(),
+        findOneAndUpdate: jest.fn(),
+        updateMany: jest.fn(),
     },
     QuizTopic: {
         find: jest.fn(),
@@ -124,30 +127,116 @@ describe('Quiz Admin Service', () => {
                 code: 'QUIZ_NOT_FOUND',
             });
         });
+
+        it('unsets weeklyRewards when updateQuizEvent receives weeklyRewards: null', async () => {
+            const id = '507f1f77bcf86cd799439011';
+            (QuizEvent.findByIdAndUpdate as jest.Mock).mockResolvedValue({ _id: id, title: 'Updated' });
+
+            await updateQuizEvent(id, { title: 'Updated', weeklyRewards: null });
+
+            expect(QuizEvent.findByIdAndUpdate).toHaveBeenCalledWith(
+                id,
+                {
+                    $set: { title: 'Updated' },
+                    $unset: { weeklyRewards: 1 },
+                },
+                { new: true }
+            );
+        });
+
+        it('calls syncQuizEventStatuses inside listQuizEvents before returning sorted events', async () => {
+            const mockEvents = [{ _id: 'e1', title: 'Event 1' }];
+            (QuizEvent.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 1 });
+            (QuizEvent.findOne as jest.Mock).mockResolvedValue(null);
+            (QuizEvent.findOneAndUpdate as jest.Mock).mockResolvedValue(null);
+            (QuizEvent.find as jest.Mock).mockReturnValue({
+                sort: jest.fn().mockResolvedValue(mockEvents),
+            });
+
+            const events = await listQuizEvents();
+
+            expect(QuizEvent.updateMany).toHaveBeenCalledWith(
+                expect.objectContaining({ status: 'active' }),
+                { $set: { status: 'completed' } }
+            );
+            expect(QuizEvent.findOneAndUpdate).toHaveBeenCalled();
+            expect(events).toEqual(mockEvents);
+        });
     });
 
     describe('listQuizQuestions', () => {
-        it('applies topic filter when provided without using any', async () => {
-            const topicId = '507f1f77bcf86cd799439011';
-            const mockFind = {
-                populate: jest.fn().mockResolvedValue([]),
-            };
-            (QuizQuestion.find as jest.Mock).mockReturnValue(mockFind);
-
-            await listQuizQuestions(topicId);
-
-            expect(QuizQuestion.find).toHaveBeenCalledWith({ topic: topicId });
+        const createQueryChain = (rows: unknown[]) => ({
+            populate: jest.fn().mockReturnValue({
+                sort: jest.fn().mockReturnValue({
+                    skip: jest.fn().mockReturnValue({
+                        limit: jest.fn().mockResolvedValue(rows),
+                    }),
+                }),
+            }),
         });
 
-        it('queries all questions when topicId is omitted', async () => {
-            const mockFind = {
-                populate: jest.fn().mockResolvedValue([]),
-            };
-            (QuizQuestion.find as jest.Mock).mockReturnValue(mockFind);
+        it('applies topic filter and returns paginated result without using any', async () => {
+            const topicId = '507f1f77bcf86cd799439011';
+            (QuizQuestion.find as jest.Mock).mockReturnValue(createQueryChain([]));
+            (QuizQuestion.countDocuments as jest.Mock).mockResolvedValue(0);
 
-            await listQuizQuestions();
+            const result = await listQuizQuestions(topicId);
+
+            expect(QuizQuestion.find).toHaveBeenCalledWith({ topic: topicId });
+            expect(result).toEqual({
+                questions: [],
+                total: 0,
+                page: 1,
+                totalPages: 1,
+            });
+        });
+
+        it('queries all questions with default pagination when filter is omitted', async () => {
+            (QuizQuestion.find as jest.Mock).mockReturnValue(createQueryChain([]));
+            (QuizQuestion.countDocuments as jest.Mock).mockResolvedValue(55);
+
+            const result = await listQuizQuestions();
 
             expect(QuizQuestion.find).toHaveBeenCalledWith({});
+            expect(result).toEqual({
+                questions: [],
+                total: 55,
+                page: 1,
+                totalPages: 3,
+            });
+        });
+
+        it('applies difficulty, grade, pagination, and escapeRegex search safely', async () => {
+            const topicId = '507f1f77bcf86cd799439011';
+            const skipMock = jest.fn().mockReturnValue({
+                limit: jest.fn().mockResolvedValue([{ _id: 'q1', question: '100% (test)?' }]),
+            });
+            (QuizQuestion.find as jest.Mock).mockReturnValue({
+                populate: jest.fn().mockReturnValue({
+                    sort: jest.fn().mockReturnValue({ skip: skipMock }),
+                }),
+            });
+            (QuizQuestion.countDocuments as jest.Mock).mockResolvedValue(30);
+
+            const result = await listQuizQuestions({
+                topicId,
+                difficulty: 'hard',
+                grade: 11,
+                search: 'C++ (2024)?',
+                page: 2,
+                limit: 10,
+            });
+
+            expect(QuizQuestion.find).toHaveBeenCalledWith({
+                topic: topicId,
+                difficulty: 'hard',
+                grade: 11,
+                question: { $regex: 'C\\+\\+ \\(2024\\)\\?', $options: 'i' },
+            });
+            expect(skipMock).toHaveBeenCalledWith(10);
+            expect(result.total).toBe(30);
+            expect(result.page).toBe(2);
+            expect(result.totalPages).toBe(3);
         });
     });
 

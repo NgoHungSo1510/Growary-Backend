@@ -237,27 +237,42 @@ describe('GachaRevampService', () => {
     });
 
     describe('generateWeeklyRewards', () => {
-        it('should return valid top1, top2, top3 rewards with exact coins, xp, tickets', async () => {
+        it('should return valid top1, top2, top3 rewards within configured two-layer ranges', async () => {
             (MysteryBox.find as jest.Mock).mockResolvedValue([]);
             const rewards = await generateWeeklyRewards();
 
             expect(rewards.top1).toBeDefined();
-            expect(rewards.top1.coins).toBe(1500);
-            expect(rewards.top1.xp).toBe(500);
-            expect(rewards.top1.tickets).toBe(3);
-            expect(rewards.top1.box.rarity).toBe('epic');
+            expect(rewards.top1.coins).toBeGreaterThanOrEqual(1200);
+            expect(rewards.top1.coins).toBeLessThanOrEqual(2000);
+            expect(rewards.top1.coins % 50).toBe(0);
+            expect(rewards.top1.xp).toBeGreaterThanOrEqual(400);
+            expect(rewards.top1.xp).toBeLessThanOrEqual(700);
+            expect(rewards.top1.xp % 25).toBe(0);
+            expect(rewards.top1.tickets).toBeGreaterThanOrEqual(2);
+            expect(rewards.top1.tickets).toBeLessThanOrEqual(5);
+            expect(['rare', 'epic', 'legendary']).toContain(rewards.top1.box.rarity);
 
             expect(rewards.top2).toBeDefined();
-            expect(rewards.top2.coins).toBe(1000);
-            expect(rewards.top2.xp).toBe(250);
-            expect(rewards.top2.tickets).toBe(1);
-            expect(rewards.top2.box.rarity).toBe('rare');
+            expect(rewards.top2.coins).toBeGreaterThanOrEqual(800);
+            expect(rewards.top2.coins).toBeLessThanOrEqual(1300);
+            expect(rewards.top2.coins % 50).toBe(0);
+            expect(rewards.top2.xp).toBeGreaterThanOrEqual(200);
+            expect(rewards.top2.xp).toBeLessThanOrEqual(350);
+            expect(rewards.top2.xp % 25).toBe(0);
+            expect(rewards.top2.tickets).toBeGreaterThanOrEqual(1);
+            expect(rewards.top2.tickets).toBeLessThanOrEqual(2);
+            expect(['common', 'rare', 'epic']).toContain(rewards.top2.box.rarity);
 
             expect(rewards.top3).toBeDefined();
-            expect(rewards.top3.coins).toBe(500);
-            expect(rewards.top3.xp).toBe(100);
-            expect(rewards.top3.tickets).toBe(0);
-            expect(rewards.top3.box.rarity).toBe('normal');
+            expect(rewards.top3.coins).toBeGreaterThanOrEqual(400);
+            expect(rewards.top3.coins).toBeLessThanOrEqual(700);
+            expect(rewards.top3.coins % 50).toBe(0);
+            expect(rewards.top3.xp).toBeGreaterThanOrEqual(100);
+            expect(rewards.top3.xp).toBeLessThanOrEqual(200);
+            expect(rewards.top3.xp % 25).toBe(0);
+            expect(rewards.top3.tickets).toBeGreaterThanOrEqual(0);
+            expect(rewards.top3.tickets).toBeLessThanOrEqual(1);
+            expect(['common', 'rare']).toContain(rewards.top3.box.rarity);
         });
     });
 

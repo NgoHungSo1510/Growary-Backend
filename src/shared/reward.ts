@@ -1,4 +1,9 @@
 // Shared Reward & Shop Types
+import type {
+    AvatarFrameConversionRewardDTO,
+    AvatarFrameDTO,
+    AvatarFrameRarity,
+} from './avatarFrame';
 
 export type VoucherStatus = 'active' | 'pending_use' | 'used' | 'expired';
 
@@ -54,6 +59,7 @@ export interface InventoryItem {
     itemType: 'special_item' | 'mystery_box' | string;
     quantity: number;
     displayName: string;
+    description?: string;
     color: string;
     canExchange: boolean;
     lastUpdated: string | Date;
@@ -66,6 +72,7 @@ export interface InventoryItem {
         _id?: string;
         type?: string;
         name?: string;
+        description?: string;
         imageUrl?: string;
         requiredFragments?: number;
         [key: string]: unknown;
@@ -85,9 +92,15 @@ export interface SpecialItemConfig {
 export interface InventoryMysteryBox {
     boxId: string;
     name: string;
+    description?: string;
     rarity: 'normal' | 'rare' | 'epic' | 'legend';
     quantity: number;
     iconUrl?: string;
+}
+
+export interface AdminUserWarehouseInventoryDTO {
+    inventory: InventoryItem[];
+    unusedVouchers: Voucher[];
 }
 
 export interface OpenMysteryBoxResult {
@@ -104,10 +117,16 @@ export interface OpenMysteryBoxResult {
         remainingBoxes: number;
     };
     rewards?: {
-        type: string;
+        type: 'coins' | 'gacha_ticket' | 'fragment' | 'voucher' | 'special_item' | 'avatar_frame' | string;
         name: string;
         amount: number;
         rarity?: string;
         iconUrl?: string;
     }[];
+    frameReward?: AvatarFrameDTO | null;
+    duplicateConversion?: {
+        frameName: string;
+        rarity: AvatarFrameRarity;
+        reward: AvatarFrameConversionRewardDTO;
+    } | null;
 }

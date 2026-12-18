@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import type { GachaItemType, GachaRarity } from '../shared/gacha';
 
 export interface IGachaHistory extends Document {
     _id: mongoose.Types.ObjectId;
@@ -6,10 +7,12 @@ export interface IGachaHistory extends Document {
     gachaItemId: mongoose.Types.ObjectId;
     itemDetails: {
         name: string;
-        type: 'coins' | 'xp' | 'tickets' | 'item';
+        type: GachaItemType;
         value?: number;
-        rarity: 'normal' | 'rare' | 'epic' | 'legend';
+        rarity: GachaRarity;
         tier: number;
+        rewardForm?: 'full' | 'fragment';
+        imageUrl?: string;
     }; // Snapshot of the item won at that time
     createdAt: Date;
     updatedAt: Date;
@@ -30,10 +33,16 @@ const GachaHistorySchema = new Schema<IGachaHistory>(
         },
         itemDetails: {
             name: { type: String, required: true },
-            type: { type: String, enum: ['coins', 'xp', 'tickets', 'item'], required: true },
+            type: {
+                type: String,
+                enum: ['coins', 'xp', 'tickets', 'item', 'mystery_box', 'special_item'],
+                required: true,
+            },
             value: { type: Number },
             rarity: { type: String, enum: ['normal', 'rare', 'epic', 'legend'], required: true },
             tier: { type: Number, required: true },
+            rewardForm: { type: String, enum: ['full', 'fragment'] },
+            imageUrl: { type: String },
         },
     },
     { timestamps: true }

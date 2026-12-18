@@ -1,4 +1,6 @@
-import { BossEvent, BossCollection, SystemConfig } from '../models';
+import { AvatarFrame, BossEvent, BossCollection, SystemConfig } from '../models';
+import { AppError } from '../middleware/errorHandler';
+import { bossCollectionRewardFrameSchema } from '../validators/avatarFrameValidator';
 import { performWeeklyRotation, getStartOfWeek } from './bossService';
 
 function getWeekNumber(d: Date): number {
@@ -148,12 +150,35 @@ export async function listAdminBossCollections() {
     );
 }
 
+async function resolveValidCollectionRewardFrameId(raw: unknown): Promise<string | null | undefined> {
+    if (raw === undefined) return undefined;
+    const parsed = bossCollectionRewardFrameSchema.safeParse(raw);
+    if (!parsed.success) {
+        throw new AppError(400, parsed.error.issues[0]?.message || 'rewardFrameId không hợp lệ', 'INVALID_REWARD_FRAME');
+    }
+    if (parsed.data === null || parsed.data === undefined) return null;
+
+    const frame = await AvatarFrame.findOne({ frameId: parsed.data });
+    if (!frame) {
+        throw new AppError(400, `Không tìm thấy khung avatar "${parsed.data}"`, 'FRAME_NOT_FOUND');
+    }
+    if (frame.sourcePool !== 'event' && frame.sourcePool !== 'season_pass') {
+        throw new AppError(
+            400,
+            'Bộ sưu tập Boss chỉ được gắn khung thuộc pool Sự kiện (event) hoặc Sổ mùa (season_pass)',
+            'INVALID_FRAME_POOL'
+        );
+    }
+    return frame.frameId;
+}
+
 /**
- * Tạo mới Bộ sưu tập Boss.
+ * Tạo mới Bộ sưu tập Boss (validate rewardFrameId thuộc pool event/season_pass).
  * @param body - Thông tin bộ sưu tập
  * @returns Bộ sưu tập vừa tạo
  */
 export async function createAdminBossCollection(body: Record<string, unknown>) {
+    const rewardFrameId = await resolveValidCollectionRewardFrameId(body.rewardFrameId);
     return BossCollection.create({
         title: body.title,
         description: body.description,
@@ -163,8 +188,38 @@ export async function createAdminBossCollection(body: Record<string, unknown>) {
         themeColor: body.themeColor,
         completionStory: body.completionStory,
         bonusTickets: body.bonusTickets,
+        rewardFrameId: rewardFrameId ?? null,
         isActive: body.isActive ?? true,
     });
+}
+
+const ALLOWED_COLLECTION_UPDATE_KEYS = [
+    'title',
+    'description',
+    'month',
+    'year',
+    'iconEmoji',
+    'themeColor',
+    'completionStory',
+    'bonusTickets',
+    'isActive',
+] as const;
+
+/**
+ * Cập nhật Bộ sưu tập Boss với danh sách field hợp lệ và kiểm tra `rewardFrameId`.
+ * @param collectionId - ID bộ sưu tập
+ * @param body - Payload cập nhật đã chuẩn hóa
+ * @returns Bộ sưu tập sau khi cập nhật hoặc null nếu không tìm thấy
+ */
+export async function updateAdminBossCollection(collectionId: string, body: Record<string, unknown>) {
+    const updatePayload: Record<string, unknown> = {};
+    for (const key of ALLOWED_COLLECTION_UPDATE_KEYS) {
+        if (body[key] !== undefined) updatePayload[key] = body[key];
+    }
+    if (body.rewardFrameId !== undefined) {
+        updatePayload.rewardFrameId = await resolveValidCollectionRewardFrameId(body.rewardFrameId);
+    }
+    return BossCollection.findByIdAndUpdate(collectionId, updatePayload, { new: true });
 }
 
 /**

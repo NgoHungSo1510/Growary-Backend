@@ -3,23 +3,24 @@ export interface VipTierConfig {
   name: string;
   minSpending: number;
   cashbackPercent: number;
+  discountPercent: number;
   color: string;
   icon?: string;
 }
 
-const DEFAULT_VIP_TIERS: VipTierConfig[] = [
-  { tier: 0, name: 'Lữ Khách', minSpending: 0, cashbackPercent: 0, color: '#9E9E9E', icon: '🚶' },
-  { tier: 1, name: 'Thương Nhân', minSpending: 30000, cashbackPercent: 1, color: '#8D6E63', icon: '💼' },
-  { tier: 2, name: 'Thương Nhân Giàu', minSpending: 80000, cashbackPercent: 2, color: '#795548', icon: '💰' },
-  { tier: 3, name: 'Hào Phú', minSpending: 150000, cashbackPercent: 3, color: '#78909C', icon: '🎩' },
-  { tier: 4, name: 'Quý Tộc', minSpending: 250000, cashbackPercent: 5, color: '#90A4AE', icon: '🏅' },
-  { tier: 5, name: 'Bá Tước', minSpending: 370000, cashbackPercent: 6, color: '#FFD54F', icon: '🥉' },
-  { tier: 6, name: 'Hầu Tước', minSpending: 500000, cashbackPercent: 8, color: '#FFC107', icon: '🥈' },
-  { tier: 7, name: 'Công Tước', minSpending: 640000, cashbackPercent: 10, color: '#00BCD4', icon: '🥇' },
-  { tier: 8, name: 'Vương Tôn', minSpending: 780000, cashbackPercent: 12, color: '#26C6DA', icon: '🌟' },
-  { tier: 9, name: 'Lãnh Chúa', minSpending: 870000, cashbackPercent: 14, color: '#E91E63', icon: '🏰' },
-  { tier: 10, name: 'Hoàng Thân', minSpending: 940000, cashbackPercent: 17, color: '#AB47BC', icon: '👑' },
-  { tier: 11, name: 'Hoàng Gia', minSpending: 1000000, cashbackPercent: 20, color: '#F9A825', icon: '💎' },
+export const DEFAULT_VIP_TIERS: VipTierConfig[] = [
+  { tier: 0, name: 'Lữ Khách', minSpending: 0, cashbackPercent: 0, discountPercent: 0, color: '#9E9E9E', icon: '🚶' },
+  { tier: 1, name: 'Thương Nhân', minSpending: 30000, cashbackPercent: 1, discountPercent: 0, color: '#8D6E63', icon: '💼' },
+  { tier: 2, name: 'Thương Nhân Giàu', minSpending: 80000, cashbackPercent: 2, discountPercent: 0, color: '#795548', icon: '💰' },
+  { tier: 3, name: 'Hào Phú', minSpending: 150000, cashbackPercent: 3, discountPercent: 0, color: '#78909C', icon: '🎩' },
+  { tier: 4, name: 'Quý Tộc', minSpending: 250000, cashbackPercent: 5, discountPercent: 0, color: '#90A4AE', icon: '🏅' },
+  { tier: 5, name: 'Bá Tước', minSpending: 370000, cashbackPercent: 6, discountPercent: 0, color: '#FFD54F', icon: '🥉' },
+  { tier: 6, name: 'Hầu Tước', minSpending: 500000, cashbackPercent: 8, discountPercent: 0, color: '#FFC107', icon: '🥈' },
+  { tier: 7, name: 'Công Tước', minSpending: 640000, cashbackPercent: 10, discountPercent: 0, color: '#00BCD4', icon: '🥇' },
+  { tier: 8, name: 'Vương Tôn', minSpending: 780000, cashbackPercent: 12, discountPercent: 0, color: '#26C6DA', icon: '🌟' },
+  { tier: 9, name: 'Lãnh Chúa', minSpending: 870000, cashbackPercent: 14, discountPercent: 0, color: '#E91E63', icon: '🏰' },
+  { tier: 10, name: 'Hoàng Thân', minSpending: 940000, cashbackPercent: 17, discountPercent: 0, color: '#AB47BC', icon: '👑' },
+  { tier: 11, name: 'Hoàng Gia', minSpending: 1000000, cashbackPercent: 20, discountPercent: 0, color: '#F9A825', icon: '💎' },
 ];
 
 const DEFAULT_RANK_UP_GIFTS: Record<number, { coins: number; gachaTickets: number }> = {
@@ -41,23 +42,29 @@ const DEFAULT_RANK_UP_GIFTS: Record<number, { coins: number; gachaTickets: numbe
  * @returns Mảng cấu hình các hạng VIP đã được chuẩn hóa
  */
 export async function getVipTiersConfig(): Promise<VipTierConfig[]> {
-  const { SystemConfig } = await import('../models');
-  const config = await SystemConfig.findOne({ key: 'vip_tiers' });
+  const models = await import('../models');
+  const config = models.SystemConfig ? await models.SystemConfig.findOne({ key: 'vip_tiers' }) : null;
   if (config) {
     try {
-      const parsed = JSON.parse(config.value) as Partial<VipTierConfig>[];
-      return parsed.map((p, index) => {
+      const parsed = JSON.parse(config.value) as unknown;
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        return DEFAULT_VIP_TIERS;
+      }
+      return (parsed as Partial<VipTierConfig>[]).map((p, index) => {
         const defaultTier = DEFAULT_VIP_TIERS[index] || DEFAULT_VIP_TIERS[0];
         return {
           tier: p.tier ?? defaultTier.tier,
           name: p.name ?? defaultTier.name,
           minSpending: p.minSpending ?? defaultTier.minSpending,
           cashbackPercent: p.cashbackPercent ?? defaultTier.cashbackPercent,
+          discountPercent: p.discountPercent ?? defaultTier.discountPercent,
           color: (p.color && p.color.startsWith('#')) ? p.color : defaultTier.color,
           icon: (p.icon && p.icon.trim() !== '') ? p.icon : defaultTier.icon,
         };
       });
-    } catch (e) {}
+    } catch {
+      // Fallback to defaults if stored config JSON is malformed
+    }
   }
   return DEFAULT_VIP_TIERS;
 }
@@ -67,12 +74,14 @@ export async function getVipTiersConfig(): Promise<VipTierConfig[]> {
  * @returns Bản đồ mốc VIP tier tương ứng với số coin và vé gacha nhận được
  */
 export async function getRankUpGiftsConfig(): Promise<Record<number, { coins: number; gachaTickets: number }>> {
-  const { SystemConfig } = await import('../models');
-  const config = await SystemConfig.findOne({ key: 'rank_up_gifts' });
+  const models = await import('../models');
+  const config = models.SystemConfig ? await models.SystemConfig.findOne({ key: 'rank_up_gifts' }) : null;
   if (config) {
     try {
       return JSON.parse(config.value);
-    } catch (e) {}
+    } catch {
+      // Fallback to defaults if stored config JSON is malformed
+    }
   }
   return DEFAULT_RANK_UP_GIFTS;
 }
