@@ -313,10 +313,36 @@ export async function syncMysteryBoxExclusiveFrame(frameId: string, boxId: strin
     if (frame.sourcePool !== 'chest') {
         throw new AppError(400, 'Chỉ khung thuộc pool Rương (chest) mới được gắn độc quyền cho Rương bí ẩn', 'INVALID_FRAME_POOL');
     }
+    if (frame.exclusiveBoxId && String(frame.exclusiveBoxId) !== String(boxId)) {
+        throw new AppError(409, `Khung "${frame.name}" đã được gắn độc quyền cho Rương khác`, 'EXCLUSIVE_BOX_CONFLICT');
+    }
     const box = await MysteryBox.findById(boxId);
     if (!box) throw new AppError(404, 'Không tìm thấy Rương bí ẩn', 'BOX_NOT_FOUND');
     await assertExclusiveBoxAvailable(boxId, frame.sourcePool, excludeFrameDocId ? { _id: { $ne: excludeFrameDocId } } : { frameId: { $ne: frameId } });
     await AvatarFrame.updateOne({ _id: frame._id }, { $set: { exclusiveBoxId: boxId } });
+}
+
+/** Validate chest frame eligibility for a MysteryBox before creating or updating it. @param frameId - Candidate frame ID @param targetBoxId - Box ID being edited or null for new box */
+export async function assertMysteryBoxFrameDropAvailable(frameId: string, targetBoxId?: string | null): Promise<void> {
+    const frame = await AvatarFrame.findOne({ frameId });
+    if (!frame) throw new AppError(404, 'Không tìm thấy khung avatar', 'FRAME_NOT_FOUND');
+    if (frame.sourcePool !== 'chest') {
+        throw new AppError(400, 'Chỉ khung thuộc pool Rương (chest) mới được gắn độc quyền cho Rương bí ẩn', 'INVALID_FRAME_POOL');
+    }
+    if (frame.exclusiveBoxId && (!targetBoxId || String(frame.exclusiveBoxId) !== String(targetBoxId))) {
+        throw new AppError(409, `Khung "${frame.name}" đã được gắn độc quyền cho Rương khác`, 'EXCLUSIVE_BOX_CONFLICT');
+    }
+}
+
+/** Release old exclusive frames on a MysteryBox and bind the newly selected chest frame if provided. @param boxId - MysteryBox ID @param frameId - Selected chest frameId or null/undefined to clear */
+export async function syncMysteryBoxFrameDropAssignment(boxId: string, frameId?: string | null): Promise<void> {
+    if (!frameId) {
+        await AvatarFrame.updateMany({ exclusiveBoxId: boxId }, { $unset: { exclusiveBoxId: 1 } });
+        return;
+    }
+    await assertMysteryBoxFrameDropAvailable(frameId, boxId);
+    await AvatarFrame.updateMany({ exclusiveBoxId: boxId, frameId: { $ne: frameId } }, { $unset: { exclusiveBoxId: 1 } });
+    await syncMysteryBoxExclusiveFrame(frameId, boxId);
 }
 
 /** Create a new AvatarFrame catalog entry, omitting exclusiveBoxId when empty. @param payload - Frame creation payload @returns Created AvatarFrameDTO */

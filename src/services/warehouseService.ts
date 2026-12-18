@@ -2,6 +2,7 @@ import mongoose, { Types } from 'mongoose';
 import { UserInventory, MysteryBox, User, SpecialItem } from '../models';
 import { InventoryMysteryBox, OpenMysteryBoxResult } from '@shared';
 import * as seasonPassHooks from './seasonPassHooks';
+import { grantAvatarFrameToUser } from './avatarFrameService';
 
 interface PopulatedBoxDoc {
     _id: Types.ObjectId;
@@ -115,8 +116,10 @@ export async function openMysteryBox(userId: string, boxId: string): Promise<Ope
         inventory.items.splice(boxItemIndex, 1);
     }
 
-    // 4. Determine rewards
+    // 4. Determine rewards & exclusive chest avatar frame drop
     const rewardedItems: NonNullable<OpenMysteryBoxResult['rewards']> = [];
+    let frameReward: OpenMysteryBoxResult['frameReward'] = null;
+    let duplicateConversion: OpenMysteryBoxResult['duplicateConversion'] = null;
 
     if (box.rewards && box.rewards.length > 0) {
         for (const reward of box.rewards) {
@@ -174,6 +177,42 @@ export async function openMysteryBox(userId: string, boxId: string): Promise<Ope
         }
     }
 
+    if (
+        box.frameDrop?.frameId &&
+        typeof box.frameDrop.dropChance === 'number' &&
+        box.frameDrop.dropChance > 0 &&
+        Math.random() * 100 <= box.frameDrop.dropChance
+    ) {
+        const grantRes = await grantAvatarFrameToUser(userId, box.frameDrop.frameId, box.name);
+        if (grantRes.granted) {
+            frameReward = grantRes.frame;
+            rewardedItems.push({
+                type: 'avatar_frame',
+                name: `Khung Avatar: ${grantRes.frame.name}`,
+                amount: 1,
+                rarity: grantRes.frame.rarity,
+            });
+        } else if (grantRes.convertedDuplicate && grantRes.conversion) {
+            duplicateConversion = {
+                frameName: grantRes.frame.name,
+                rarity: grantRes.frame.rarity,
+                reward: grantRes.conversion,
+            };
+            const conv = grantRes.conversion;
+            const convParts = [
+                conv.coins > 0 ? `${conv.coins} Xu` : '',
+                conv.tickets > 0 ? `${conv.tickets} Vé` : '',
+                conv.xp > 0 ? `${conv.xp} EXP` : '',
+            ].filter(Boolean);
+            rewardedItems.push({
+                type: 'avatar_frame',
+                name: `Khung trùng (${grantRes.frame.name}) → ${convParts.join(' + ') || '0 Xu'}`,
+                amount: 1,
+                rarity: grantRes.frame.rarity,
+            });
+        }
+    }
+
     // Guarantees at least a fallback reward if none rolled
     if (rewardedItems.length === 0) {
         const fallbackCoins = 50;
@@ -202,12 +241,16 @@ export async function openMysteryBox(userId: string, boxId: string): Promise<Ope
     await seasonPassHooks.onMysteryBoxOpened(userId);
 
     const primaryReward = rewardedItems[0];
+    const resolvedRewardType: OpenMysteryBoxResult['rewardType'] =
+        primaryReward.type === 'avatar_frame'
+            ? 'special_item'
+            : ((primaryReward.type as OpenMysteryBoxResult['rewardType']) || 'coins');
 
     return {
         success: true,
         boxId: box._id.toString(),
         boxName: box.name,
-        rewardType: (primaryReward.type as OpenMysteryBoxResult['rewardType']) || 'coins',
+        rewardType: resolvedRewardType,
         rewardName: primaryReward.name,
         amount: primaryReward.amount,
         remainingBoxes,
@@ -215,5 +258,7 @@ export async function openMysteryBox(userId: string, boxId: string): Promise<Ope
             remainingBoxes,
         },
         rewards: rewardedItems,
+        frameReward,
+        duplicateConversion,
     };
 }

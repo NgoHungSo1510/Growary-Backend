@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
-import { BossEvent, BossCollection } from '../../models';
+import { BossEvent } from '../../models';
 import { AuthRequest } from '../../middleware/auth';
+import { AppError } from '../../middleware/errorHandler';
 import {
     assignBossesToCollection,
     getMiniGameCatalog,
@@ -16,6 +17,7 @@ import {
     rerollAdminBossPreview,
     listAdminBossCollections,
     createAdminBossCollection,
+    updateAdminBossCollection,
     deleteAdminBossCollection,
 } from '../../services/bossAdminService';
 
@@ -110,7 +112,11 @@ router.post('/boss-collections', async (req: AuthRequest, res: Response): Promis
     try {
         const collection = await createAdminBossCollection(req.body);
         res.json({ collection });
-    } catch {
+    } catch (error: unknown) {
+        if (error instanceof AppError) {
+            res.status(error.statusCode).json({ error: error.message, code: error.code });
+            return;
+        }
         res.status(500).json({ error: 'Internal server error' });
     }
 });
@@ -132,13 +138,17 @@ router.patch('/boss-collections/assign-characters', async (req: AuthRequest, res
 
 router.put('/boss-collections/:id', async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const collection = await BossCollection.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        const collection = await updateAdminBossCollection(req.params.id, req.body);
         if (!collection) {
             res.status(404).json({ error: 'Not found' });
             return;
         }
         res.json({ collection });
-    } catch {
+    } catch (error: unknown) {
+        if (error instanceof AppError) {
+            res.status(error.statusCode).json({ error: error.message, code: error.code });
+            return;
+        }
         res.status(500).json({ error: 'Internal server error' });
     }
 });

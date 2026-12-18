@@ -1,6 +1,14 @@
 import mongoose from 'mongoose';
 import SpecialItem from '../models/SpecialItem';
-import { MysteryBox, User } from '../models';
+import { AvatarFrame, MysteryBox, User } from '../models';
+import { CHEST_AVATAR_FRAMES } from './data/avatarFramesChest';
+
+const FRAME_DROP_CHANCE_BY_BOX_RARITY: Record<'common' | 'rare' | 'epic' | 'legendary', number> = {
+    common: 8,
+    rare: 14,
+    epic: 22,
+    legendary: 35,
+};
 
 export interface RawMysteryBoxRewardSpec {
     itemName: string;
@@ -346,6 +354,13 @@ export async function seedMysteryBoxes(): Promise<MysteryBoxSeedReport> {
         itemMapByName.set(item.name, item._id as mongoose.Types.ObjectId);
     }
 
+    const chestFrameByBoxType = new Map<string, string>();
+    for (const spec of CHEST_AVATAR_FRAMES) {
+        if (spec.exclusiveBoxItemType) {
+            chestFrameByBoxType.set(spec.exclusiveBoxItemType, spec.frameId);
+        }
+    }
+
     for (const boxSpec of MYSTERY_BOXES_DATA) {
         const resolvedRewards = boxSpec.rewards
             .map((r) => {
@@ -360,7 +375,12 @@ export async function seedMysteryBoxes(): Promise<MysteryBoxSeedReport> {
             })
             .filter((r): r is NonNullable<typeof r> => r !== null);
 
-        await MysteryBox.findOneAndUpdate(
+        const exclusiveFrameId = chestFrameByBoxType.get(boxSpec.itemType) ?? null;
+        const frameDrop = exclusiveFrameId
+            ? { frameId: exclusiveFrameId, dropChance: FRAME_DROP_CHANCE_BY_BOX_RARITY[boxSpec.rarity] }
+            : null;
+
+        const upsertedBox = await MysteryBox.findOneAndUpdate(
             { itemType: boxSpec.itemType },
             {
                 $set: {
@@ -370,12 +390,23 @@ export async function seedMysteryBoxes(): Promise<MysteryBoxSeedReport> {
                     rarity: boxSpec.rarity,
                     bonusDropChance: boxSpec.bonusDropChance,
                     rewards: resolvedRewards,
+                    frameDrop,
                     isActive: true,
                     createdBy: adminId,
                 },
             },
             { upsert: true, new: true, setDefaultsOnInsert: true }
         );
+        if (upsertedBox?._id && exclusiveFrameId) {
+            await AvatarFrame.updateMany(
+                { exclusiveBoxId: upsertedBox._id, frameId: { $ne: exclusiveFrameId } },
+                { $unset: { exclusiveBoxId: 1 } }
+            );
+            await AvatarFrame.updateOne(
+                { frameId: exclusiveFrameId },
+                { $set: { exclusiveBoxId: upsertedBox._id } }
+            );
+        }
         report.boxesUpserted++;
     }
 

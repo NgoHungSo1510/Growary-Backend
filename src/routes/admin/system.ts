@@ -1,11 +1,14 @@
 import { Router, Response } from 'express';
 import { User, SystemConfig, SpecialItem, MysteryBox, UserInventory } from '../../models';
 import { AuthRequest } from '../../middleware/auth';
+import { AppError } from '../../middleware/errorHandler';
 import { validate } from '../../middleware/validate';
 import { updateVipConfigSchema } from '../../validators/rewardValidator';
+import { createMysteryBoxSchema, updateMysteryBoxSchema } from '../../validators/warehouseValidator';
 import { getVipTiersConfig } from '../../utils/vipUtils';
 import { getAdminUserWarehouseInventory } from '../../services/adminInventoryService';
 import { notifyRewardReceived } from '../../services/rewardNotificationService';
+import { assertMysteryBoxFrameDropAvailable, syncMysteryBoxFrameDropAssignment } from '../../services/avatarFrameService';
 
 const router = Router();
 
@@ -106,36 +109,32 @@ router.get('/mystery-boxes', async (_req: AuthRequest, res: Response): Promise<v
     }
 });
 
-function isRewardProbabilityTotalValid(rewards: unknown): boolean {
-    if (!Array.isArray(rewards)) return true;
-    const total = rewards.reduce((sum: number, item: { probability?: number }) => sum + (item?.probability || 0), 0);
-    return Math.abs(total - 100) <= 0.01;
-}
-
-router.post('/mystery-boxes', async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/mystery-boxes', validate(createMysteryBoxSchema), async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        if (!isRewardProbabilityTotalValid(req.body.rewards)) {
-            res.status(400).json({ error: 'Total probability must equal 100' });
-            return;
-        }
+        const frameDrop = req.body.frameDrop as { frameId: string; dropChance: number } | null | undefined;
+        if (frameDrop?.frameId) await assertMysteryBoxFrameDropAvailable(frameDrop.frameId, null);
         const box = await MysteryBox.create({ ...req.body, createdBy: req.userId });
+        if (frameDrop?.frameId) await syncMysteryBoxFrameDropAssignment(String(box._id), frameDrop.frameId);
         const populatedBox = await MysteryBox.findById(box._id).populate('rewards.specialItem');
         res.status(201).json({ box: populatedBox });
-    } catch {
+    } catch (error: unknown) {
+        if (error instanceof AppError) { res.status(error.statusCode).json({ error: error.message, code: error.code }); return; }
         res.status(500).json({ error: 'Failed to create mystery box' });
     }
 });
 
-router.put('/mystery-boxes/:id', async (req: AuthRequest, res: Response): Promise<void> => {
+router.put('/mystery-boxes/:id', validate(updateMysteryBoxSchema), async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        if (!isRewardProbabilityTotalValid(req.body.rewards)) {
-            res.status(400).json({ error: 'Total probability must equal 100' });
-            return;
-        }
+        const frameDrop = req.body.frameDrop as { frameId: string; dropChance: number } | null | undefined;
+        if (frameDrop?.frameId) await assertMysteryBoxFrameDropAvailable(frameDrop.frameId, req.params.id);
         const box = await MysteryBox.findByIdAndUpdate(req.params.id, req.body, { new: true }).populate('rewards.specialItem');
         if (!box) { res.status(404).json({ error: 'Box not found' }); return; }
+        if (req.body.frameDrop !== undefined) {
+            await syncMysteryBoxFrameDropAssignment(String(box._id), frameDrop?.frameId ?? null);
+        }
         res.json({ box });
-    } catch {
+    } catch (error: unknown) {
+        if (error instanceof AppError) { res.status(error.statusCode).json({ error: error.message, code: error.code }); return; }
         res.status(500).json({ error: 'Failed to update mystery box' });
     }
 });
@@ -143,8 +142,9 @@ router.put('/mystery-boxes/:id', async (req: AuthRequest, res: Response): Promis
 router.delete('/mystery-boxes/:id', async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         await MysteryBox.findByIdAndDelete(req.params.id);
+        await syncMysteryBoxFrameDropAssignment(req.params.id, null);
         res.json({ message: 'Mystery Box deleted' });
-    } catch (error) {
+    } catch {
         res.status(500).json({ error: 'Failed to delete mystery box' });
     }
 });

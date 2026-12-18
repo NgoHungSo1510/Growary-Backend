@@ -131,3 +131,16 @@ export const adminFrameActionSchema = z
         message: 'Cần cung cấp userIdOrEmail hoặc userId',
         path: ['userIdOrEmail'],
     });
+
+/** Validation schema for optional Boss Collection rewardFrameId (empty string normalizes to null). */
+export const bossCollectionRewardFrameSchema = z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+    z
+        .string()
+        .trim()
+        .min(3, 'rewardFrameId phải có ít nhất 3 ký tự')
+        .max(80, 'rewardFrameId tối đa 80 ký tự')
+        .regex(/^[a-zA-Z0-9_-]+$/, 'rewardFrameId chỉ gồm chữ, số, _ hoặc -')
+        .nullable()
+        .optional()
+);
