@@ -6,6 +6,7 @@ import {
     updateQuizEventStatusSchema,
     updateQuizWeeklyConfigSchema,
     createWeeklyQuizEventSchema,
+    scheduleThreeMonthQuizSchema,
     createQuizTopicSchema,
     updateQuizTopicSchema,
     listQuizQuestionsQuerySchema,
@@ -20,6 +21,7 @@ const router = Router();
 router.get('/quiz/weekly-config', quizAdminController.getWeeklyConfig);
 router.put('/quiz/weekly-config', validate(updateQuizWeeklyConfigSchema), quizAdminController.updateWeeklyConfig);
 router.post('/quiz/events/create-weekly', validate(createWeeklyQuizEventSchema), quizAdminController.createWeeklyEvent);
+router.post('/quiz/events/schedule-3-months', validate(scheduleThreeMonthQuizSchema), quizAdminController.scheduleThreeMonths);
 router.post('/quiz/events/:id/distribute-rewards', quizAdminController.distributeWeeklyRewards);
 router.get('/quiz/events', quizAdminController.getEvents);
 router.post('/quiz/events', validate(createQuizEventSchema), quizAdminController.createEvent);

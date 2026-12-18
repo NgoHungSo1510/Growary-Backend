@@ -9,6 +9,7 @@ import { processLevelUp } from './levelService';
 import { mapGachaRarityToBoxRarity } from './gachaTierService';
 import { syncQuizEventStatuses } from './quizEventLifecycleService';
 import { generateUnifiedWeeklyRewards, grantWeeklyTierFrameSuffix } from './weeklyRewardPoolService';
+import { QUIZ_WEEKLY_SCHEDULE_3_MONTHS } from '../seeds/data/quizWeeklySchedule3Months';
 
 const QUIZ_WEEKLY_CONFIG_KEY = 'quiz_weekly_auto_rotate';
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -26,6 +27,10 @@ export interface CreateWeeklyQuizOptions {
 }
 export interface WeeklyQuizWinnerDTO { rank: number; userId: string; score: number; boxName: string; }
 export interface DistributeWeeklyQuizResult { eventId: string; distributedCount: number; winners: WeeklyQuizWinnerDTO[]; }
+export interface ScheduleThreeMonthOptions { startDate?: Date; questionsPerAttempt?: number; rewardPerCorrect?: number; }
+export interface ScheduleThreeMonthResult {
+    createdCount: number; skippedCount: number; createdWeeks: string[]; skippedWeeks: string[]; events: IQuizEvent[];
+}
 interface WeeklyWinnerAggDoc { _id: mongoose.Types.ObjectId; totalScore: number; bestStreak: number; lastCompletedAt?: Date; }
 
 function normalizeAutoConfig(raw: Partial<QuizWeeklyAutoConfigDTO> | null | undefined): QuizWeeklyAutoConfigDTO {
@@ -280,4 +285,64 @@ export async function settlePendingWeeklyQuizEvents(now: Date = new Date()): Pro
         }
     }
     return settledCount;
+}
+
+/**
+ * Schedules up to 12 consecutive weekly quiz contests (3 months, 3 attempts/24h) starting from `startDate`.
+ * Skips any week that already has a weekly contest (regardless of active/paused/upcoming/completed status)
+ * without overwriting or un-pausing, and rolls independent 2-layer rewards + least-owned Event Frame per week.
+ * @param options - Optional startDate and override questionsPerAttempt / rewardPerCorrect
+ * @param now - Reference timestamp for status sync and active window detection
+ * @returns Summary of created and skipped weeks plus created QuizEvent documents
+ */
+export async function scheduleThreeMonthQuizSeries(
+    options?: ScheduleThreeMonthOptions,
+    now: Date = new Date()
+): Promise<ScheduleThreeMonthResult> {
+    await syncQuizEventStatuses(now);
+    const autoConfig = await getQuizWeeklyAutoConfig();
+    let hasActiveEvent = Boolean(await QuizEvent.findOne({ status: 'active' }));
+    const baseStart = options?.startDate ? new Date(options.startDate) : now;
+    const createdWeeks: string[] = [];
+    const skippedWeeks: string[] = [];
+    const events: IQuizEvent[] = [];
+
+    for (let weekOffset = 0; weekOffset < 12; weekOffset++) {
+        const template = QUIZ_WEEKLY_SCHEDULE_3_MONTHS[weekOffset % QUIZ_WEEKLY_SCHEDULE_3_MONTHS.length];
+        const weekRef = new Date(baseStart.getTime() + weekOffset * 7 * 24 * 60 * 60 * 1000);
+        const { weekStart, weekEnd, startTime, endTime } = getQuizWeekRange(weekRef);
+
+        if (await QuizEvent.findOne({ isWeekly: true, weekStart })) {
+            skippedWeeks.push(weekStart);
+            continue;
+        }
+
+        const isCurrentWindow = startTime.getTime() <= now.getTime() && now.getTime() < endTime.getTime();
+        const status = isCurrentWindow && !hasActiveEvent ? 'active' : 'upcoming';
+        const weeklyRewards = await generateQuizWeeklyRewards();
+        try {
+            const created = await QuizEvent.create({
+                title: `${template.title} (${weekStart})`,
+                description: template.description,
+                startTime, endTime, status,
+                colorBg: template.colorBg, colorIcon: template.colorIcon, iconName: template.iconName,
+                rewardPerCorrect: options?.rewardPerCorrect ?? template.rewardPerCorrect ?? autoConfig.defaultRewardPerCorrect,
+                maxAttemptsPerUser: template.attemptsPerDay,
+                attemptCooldownHours: 24,
+                questionsPerAttempt: options?.questionsPerAttempt ?? template.questionsPerAttempt ?? autoConfig.defaultQuestionsPerAttempt,
+                isWeekly: true, weekStart, weekEnd, weeklyRewards, isDistributed: false, distributedAt: null,
+            });
+            if (status === 'active') hasActiveEvent = true;
+            createdWeeks.push(weekStart);
+            events.push(created);
+        } catch (error: unknown) {
+            if (isDuplicateKeyError(error)) {
+                skippedWeeks.push(weekStart);
+                continue;
+            }
+            throw error;
+        }
+    }
+
+    return { createdCount: events.length, skippedCount: skippedWeeks.length, createdWeeks, skippedWeeks, events };
 }

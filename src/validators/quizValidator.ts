@@ -188,6 +188,15 @@ export const createWeeklyQuizEventSchema = z.object({
 });
 
 /**
+ * Zod validation schema for scheduling a 3-month (12-week) weekly quiz series (Admin)
+ */
+export const scheduleThreeMonthQuizSchema = z.object({
+    startDate: z.coerce.date({ message: 'startDate không hợp lệ' }).optional(),
+    questionsPerAttempt: z.number().int('questionsPerAttempt phải là số nguyên').min(1).max(20).optional(),
+    rewardPerCorrect: z.number().int('rewardPerCorrect phải là số nguyên').min(1).max(1000).optional(),
+});
+
+/**
  * Zod validation schema for transitioning a quiz event status (Admin)
  */
 export const updateQuizEventStatusSchema = z.object({

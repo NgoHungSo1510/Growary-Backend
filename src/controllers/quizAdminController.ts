@@ -314,6 +314,23 @@ export const createWeeklyEvent = async (
 };
 
 /**
+ * POST /admin/quiz/events/schedule-3-months
+ * Schedules 12 consecutive weekly quiz contests (3 attempts/day) idempotently
+ */
+export const scheduleThreeMonths = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const result = await quizWeeklyService.scheduleThreeMonthQuizSeries(req.body);
+        res.status(result.createdCount > 0 ? 201 : 200).json(result);
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
  * POST /admin/quiz/events/:id/distribute-rewards
  * Manually triggers idempotent Top 1-2-3 reward distribution for a quiz event
  */
