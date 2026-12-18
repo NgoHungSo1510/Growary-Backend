@@ -193,14 +193,29 @@ export async function createAdminBossCollection(body: Record<string, unknown>) {
     });
 }
 
+const ALLOWED_COLLECTION_UPDATE_KEYS = [
+    'title',
+    'description',
+    'month',
+    'year',
+    'iconEmoji',
+    'themeColor',
+    'completionStory',
+    'bonusTickets',
+    'isActive',
+] as const;
+
 /**
- * Cập nhật Bộ sưu tập Boss và kiểm tra tính hợp lệ của `rewardFrameId`.
+ * Cập nhật Bộ sưu tập Boss với danh sách field hợp lệ và kiểm tra `rewardFrameId`.
  * @param collectionId - ID bộ sưu tập
- * @param body - Payload cập nhật
+ * @param body - Payload cập nhật đã chuẩn hóa
  * @returns Bộ sưu tập sau khi cập nhật hoặc null nếu không tìm thấy
  */
 export async function updateAdminBossCollection(collectionId: string, body: Record<string, unknown>) {
-    const updatePayload: Record<string, unknown> = { ...body };
+    const updatePayload: Record<string, unknown> = {};
+    for (const key of ALLOWED_COLLECTION_UPDATE_KEYS) {
+        if (body[key] !== undefined) updatePayload[key] = body[key];
+    }
     if (body.rewardFrameId !== undefined) {
         updatePayload.rewardFrameId = await resolveValidCollectionRewardFrameId(body.rewardFrameId);
     }

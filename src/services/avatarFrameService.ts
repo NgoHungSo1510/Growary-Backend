@@ -340,7 +340,6 @@ export async function syncMysteryBoxFrameDropAssignment(boxId: string, frameId?:
         await AvatarFrame.updateMany({ exclusiveBoxId: boxId }, { $unset: { exclusiveBoxId: 1 } });
         return;
     }
-    await assertMysteryBoxFrameDropAvailable(frameId, boxId);
     await AvatarFrame.updateMany({ exclusiveBoxId: boxId, frameId: { $ne: frameId } }, { $unset: { exclusiveBoxId: 1 } });
     await syncMysteryBoxExclusiveFrame(frameId, boxId);
 }

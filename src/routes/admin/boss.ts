@@ -2,6 +2,12 @@ import { Router, Response } from 'express';
 import { BossEvent } from '../../models';
 import { AuthRequest } from '../../middleware/auth';
 import { AppError } from '../../middleware/errorHandler';
+import { validate } from '../../middleware/validate';
+import {
+    assignBossCharactersSchema,
+    createBossCollectionSchema,
+    updateBossCollectionSchema,
+} from '../../validators/avatarFrameValidator';
 import {
     assignBossesToCollection,
     getMiniGameCatalog,
@@ -108,7 +114,7 @@ router.get('/boss-collections', async (_req: AuthRequest, res: Response): Promis
     }
 });
 
-router.post('/boss-collections', async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/boss-collections', validate(createBossCollectionSchema), async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const collection = await createAdminBossCollection(req.body);
         res.json({ collection });
@@ -121,13 +127,9 @@ router.post('/boss-collections', async (req: AuthRequest, res: Response): Promis
     }
 });
 
-router.patch('/boss-collections/assign-characters', async (req: AuthRequest, res: Response): Promise<void> => {
+router.patch('/boss-collections/assign-characters', validate(assignBossCharactersSchema), async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const { bossIds, collectionId } = req.body;
-        if (!Array.isArray(bossIds) || bossIds.length === 0) {
-            res.status(400).json({ error: 'Danh sách nhân vật (bossIds) không được để trống' });
-            return;
-        }
         const result = await assignBossesToCollection(bossIds, collectionId ?? null);
         res.json({ success: true, ...result });
     } catch (error: unknown) {
@@ -136,7 +138,7 @@ router.patch('/boss-collections/assign-characters', async (req: AuthRequest, res
     }
 });
 
-router.put('/boss-collections/:id', async (req: AuthRequest, res: Response): Promise<void> => {
+router.put('/boss-collections/:id', validate(updateBossCollectionSchema), async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const collection = await updateAdminBossCollection(req.params.id, req.body);
         if (!collection) {

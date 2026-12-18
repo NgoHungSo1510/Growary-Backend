@@ -144,3 +144,31 @@ export const bossCollectionRewardFrameSchema = z.preprocess(
         .nullable()
         .optional()
 );
+
+const bossCollectionBaseFields = {
+    title: z.string().trim().min(1, 'Tiêu đề bộ sưu tập không được để trống').max(150),
+    description: z.string().trim().max(1000).optional(),
+    month: z.number().int().min(1).max(12).optional(),
+    year: z.number().int().min(2020).max(2100).optional(),
+    iconEmoji: z.string().trim().max(20).optional(),
+    themeColor: z.string().trim().max(30).optional(),
+    completionStory: z.string().trim().max(2000).optional(),
+    bonusTickets: z.number().int().min(0).max(10000).optional(),
+    isActive: z.boolean().optional(),
+    rewardFrameId: bossCollectionRewardFrameSchema,
+};
+
+/** Validation schema for creating a Boss Collection (strips unknown fields). */
+export const createBossCollectionSchema = z.object(bossCollectionBaseFields);
+
+/** Validation schema for updating a Boss Collection (partial, strips unknown fields like _id/bossCount). */
+export const updateBossCollectionSchema = z.object(bossCollectionBaseFields).partial();
+
+/** Validation schema for assigning or detaching bosses to/from a Boss Collection. */
+export const assignBossCharactersSchema = z.object({
+    bossIds: z.array(z.string().trim().min(1)).min(1, 'Danh sách nhân vật (bossIds) không được để trống'),
+    collectionId: z.preprocess(
+        (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+        z.string().trim().min(1).nullable().optional()
+    ),
+});

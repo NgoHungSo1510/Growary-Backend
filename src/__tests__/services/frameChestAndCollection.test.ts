@@ -99,7 +99,12 @@ import { openMysteryBox } from '../../services/warehouseService';
 import { claimCollectionReward } from '../../controllers/eventController';
 import { syncMysteryBoxExclusiveFrame } from '../../services/avatarFrameService';
 import * as bossAdminService from '../../services/bossAdminService';
-import * as warehouseValidator from '../../validators/warehouseValidator';
+import { createMysteryBoxSchema, updateMysteryBoxSchema } from '../../validators/warehouseValidator';
+import {
+    assignBossCharactersSchema,
+    createBossCollectionSchema,
+    updateBossCollectionSchema,
+} from '../../validators/avatarFrameValidator';
 import { seedMysteryBoxes, MYSTERY_BOXES_DATA } from '../../seeds/seedMysteryBoxes';
 import { CHEST_AVATAR_FRAMES } from '../../seeds/data/avatarFramesChest';
 import { processLevelUp } from '../../services/levelService';
@@ -444,13 +449,9 @@ describe('V3.3 Task 5: Chest 1-1 FrameDrop, Boss Collection Frame & Exclusive In
             });
         });
 
-        it('validates MysteryBox frameDrop via Zod schema in warehouseValidator', () => {
-            const schema = (warehouseValidator as Record<string, unknown>).createMysteryBoxSchema as {
-                safeParse: (v: unknown) => { success: boolean };
-            };
-            expect(schema).toBeDefined();
+        it('validates MysteryBox frameDrop via Zod and preserves omitted fields on partial update', () => {
             expect(
-                schema.safeParse({
+                createMysteryBoxSchema.safeParse({
                     name: 'Rương Test',
                     itemType: 'box_test',
                     rarity: 'rare',
@@ -459,7 +460,7 @@ describe('V3.3 Task 5: Chest 1-1 FrameDrop, Boss Collection Frame & Exclusive In
                 }).success
             ).toBe(true);
             expect(
-                schema.safeParse({
+                createMysteryBoxSchema.safeParse({
                     name: 'Rương Lỗi',
                     itemType: 'box_bad',
                     rarity: 'rare',
@@ -467,6 +468,62 @@ describe('V3.3 Task 5: Chest 1-1 FrameDrop, Boss Collection Frame & Exclusive In
                     frameDrop: { frameId: 'frame_chest_bac_sang', dropChance: 150 },
                 }).success
             ).toBe(false);
+
+            const partialParsed = updateMysteryBoxSchema.parse({ name: 'Chỉ Sửa Tên' });
+            expect(partialParsed).toEqual({ name: 'Chỉ Sửa Tên' });
+            expect('rewards' in partialParsed).toBe(false);
+            expect('description' in partialParsed).toBe(false);
+            expect('frameDrop' in partialParsed).toBe(false);
+
+            const clearedParsed = updateMysteryBoxSchema.parse({ frameDrop: { frameId: '', dropChance: 0 } });
+            expect(clearedParsed.frameDrop).toBeNull();
+        });
+
+        it('validates Boss Collection Zod schemas, strips extra keys, and rejects non-chest/null unlink in sync', async () => {
+            const createOk = createBossCollectionSchema.safeParse({
+                title: 'Bộ Tháng 12',
+                month: 12,
+                year: 2026,
+                bonusTickets: 10,
+                rewardFrameId: '',
+            });
+            expect(createOk.success).toBe(true);
+            if (createOk.success) expect(createOk.data.rewardFrameId).toBeNull();
+            expect(createBossCollectionSchema.safeParse({ title: '' }).success).toBe(false);
+
+            const updateStripped = updateBossCollectionSchema.parse({
+                _id: collectionId,
+                createdAt: '2026-12-01',
+                updatedAt: '2026-12-02',
+                bossCount: 5,
+                title: 'Tên Mới',
+                bonusTickets: 15,
+            }) as Record<string, unknown>;
+            expect(updateStripped).toEqual({ title: 'Tên Mới', bonusTickets: 15 });
+            expect('_id' in updateStripped).toBe(false);
+            expect('bossCount' in updateStripped).toBe(false);
+
+            expect(assignBossCharactersSchema.safeParse({ bossIds: [], collectionId }).success).toBe(false);
+            const assignOk = assignBossCharactersSchema.parse({ bossIds: ['b1'], collectionId: '' });
+            expect(assignOk).toEqual({ bossIds: ['b1'], collectionId: null });
+
+            (AvatarFrame.findOne as jest.Mock).mockResolvedValueOnce({
+                _id: new Types.ObjectId(),
+                frameId: 'frame_gacha_1',
+                name: 'Khung Vòng Quay',
+                sourcePool: 'gacha',
+            });
+            await expect(syncMysteryBoxExclusiveFrame('frame_gacha_1', boxId)).rejects.toMatchObject({
+                statusCode: 400,
+                code: 'INVALID_FRAME_POOL',
+            });
+
+            (AvatarFrame.updateOne as jest.Mock).mockResolvedValueOnce({ modifiedCount: 1 });
+            await syncMysteryBoxExclusiveFrame('frame_chest_tan_thu', null);
+            expect(AvatarFrame.updateOne).toHaveBeenCalledWith(
+                { frameId: 'frame_chest_tan_thu' },
+                { $unset: { exclusiveBoxId: 1 } }
+            );
         });
 
         it('rejects non-event/non-season_pass rewardFrameId on BossCollection create/update with 400', async () => {

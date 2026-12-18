@@ -42,6 +42,8 @@ function normalizeRarity(rarity?: string): 'normal' | 'rare' | 'epic' | 'legend'
 
 /**
  * Returns all mystery boxes in the user's inventory with remaining quantity > 0.
+ * @param userId - Target user ID
+ * @returns List of mystery boxes owned by the user
  */
 export async function getUserMysteryBoxes(userId: string): Promise<InventoryMysteryBox[]> {
     const userObjectId = new Types.ObjectId(userId);
@@ -73,7 +75,10 @@ export async function getUserMysteryBoxes(userId: string): Promise<InventoryMyst
 }
 
 /**
- * Unpacks a mystery box owned by the user, decrements quantity, and awards drops.
+ * Unpacks a mystery box owned by the user, decrements quantity, rolls rewards & exclusive chest frameDrop.
+ * @param userId - Target user ID
+ * @param boxId - MysteryBox ObjectId string
+ * @returns Open result with rewarded items, frameReward or duplicateConversion, and remaining box count
  */
 export async function openMysteryBox(userId: string, boxId: string): Promise<OpenMysteryBoxResult> {
     const userObjectId = new Types.ObjectId(userId);

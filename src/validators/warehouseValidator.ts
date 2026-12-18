@@ -14,22 +14,22 @@ const mysteryBoxRewardSchema = z.object({
     probability: z.number().min(0).max(100),
 });
 
-const frameDropPreprocess = z.preprocess(
+const frameDropObjectSchema = z.object({
+    frameId: z.string().trim().min(1, 'frameId không được để trống').max(80),
+    dropChance: z.number().min(0, 'Tỉ lệ rơi khung từ 0–100%').max(100, 'Tỉ lệ rơi khung từ 0–100%'),
+});
+
+const frameDropOptionalSchema = z.preprocess(
     (val) => {
-        if (val === null || val === undefined) return null;
+        if (val === undefined) return undefined;
+        if (val === null) return null;
         if (typeof val === 'object' && val !== null && 'frameId' in val) {
             const rawId = (val as { frameId?: unknown }).frameId;
             if (typeof rawId === 'string' && rawId.trim() === '') return null;
         }
         return val;
     },
-    z
-        .object({
-            frameId: z.string().trim().min(1, 'frameId không được để trống').max(80),
-            dropChance: z.number().min(0, 'Tỉ lệ rơi khung từ 0–100%').max(100, 'Tỉ lệ rơi khung từ 0–100%'),
-        })
-        .nullable()
-        .optional()
+    frameDropObjectSchema.nullable().optional()
 );
 
 const hasValidRewardTotal = (rewards?: Array<{ probability?: number }>): boolean => {
@@ -38,29 +38,38 @@ const hasValidRewardTotal = (rewards?: Array<{ probability?: number }>): boolean
     return Math.abs(total - 100) <= 0.01;
 };
 
-const mysteryBoxBaseSchema = z
-    .object({
-        name: z.string().trim().min(1, 'Tên rương không được để trống').max(120),
-        description: z.string().trim().max(500).optional().default(''),
-        imageUrl: z.string().trim().max(500).optional(),
-        itemType: z.string().trim().min(1, 'Loại rương (itemType) không được để trống').max(80),
-        rarity: z.enum(['common', 'rare', 'epic', 'legendary']),
-        bonusDropChance: z.number().min(0).max(100).optional().default(0),
-        rewards: z.array(mysteryBoxRewardSchema).optional().default([]),
-        frameDrop: frameDropPreprocess,
-        isActive: z.boolean().optional().default(true),
-    })
-    .passthrough();
+const mysteryBoxUnDefaultedShape = {
+    name: z.string().trim().min(1, 'Tên rương không được để trống').max(120),
+    description: z.string().trim().max(500).optional(),
+    imageUrl: z.string().trim().max(500).optional(),
+    itemType: z.string().trim().min(1, 'Loại rương (itemType) không được để trống').max(80),
+    rarity: z.enum(['common', 'rare', 'epic', 'legendary']),
+    bonusDropChance: z.number().min(0).max(100).optional(),
+    rewards: z.array(mysteryBoxRewardSchema).optional(),
+    frameDrop: frameDropOptionalSchema,
+    isActive: z.boolean().optional(),
+};
 
 /** Validation schema for creating a MysteryBox with optional exclusive chest frameDrop. */
-export const createMysteryBoxSchema = mysteryBoxBaseSchema.refine(
-    (data) => hasValidRewardTotal(data.rewards),
-    { message: 'Total probability must equal 100', path: ['rewards'] }
-);
+export const createMysteryBoxSchema = z
+    .object({
+        ...mysteryBoxUnDefaultedShape,
+        description: mysteryBoxUnDefaultedShape.description.default(''),
+        bonusDropChance: mysteryBoxUnDefaultedShape.bonusDropChance.default(0),
+        rewards: mysteryBoxUnDefaultedShape.rewards.default([]),
+        isActive: mysteryBoxUnDefaultedShape.isActive.default(true),
+    })
+    .passthrough()
+    .refine((data) => hasValidRewardTotal(data.rewards), {
+        message: 'Total probability must equal 100',
+        path: ['rewards'],
+    });
 
-/** Validation schema for updating a MysteryBox with optional exclusive chest frameDrop. */
-export const updateMysteryBoxSchema = mysteryBoxBaseSchema
+/** Validation schema for partial MysteryBox updates (preserves omitted fields & omitted frameDrop). */
+export const updateMysteryBoxSchema = z
+    .object(mysteryBoxUnDefaultedShape)
     .partial()
+    .passthrough()
     .refine((data) => hasValidRewardTotal(data.rewards), {
         message: 'Total probability must equal 100',
         path: ['rewards'],
