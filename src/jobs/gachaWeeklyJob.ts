@@ -18,6 +18,7 @@ import { mapGachaRarityToBoxRarity } from '../services/gachaTierService';
 import { processLevelUp } from '../services/levelService';
 import { upsertOrIncrementInventoryItem } from '../utils/inventoryUpsertHelper';
 import { notifyRewardReceived } from '../services/rewardNotificationService';
+import { grantWeeklyTierFrameSuffix } from '../services/weeklyRewardPoolService';
 
 export interface DistributeResult {
     success: boolean;
@@ -132,11 +133,16 @@ export async function distributeWeeklyGachaRewards(targetWeekStart?: string): Pr
                     });
                 }
 
-                // 3. Gửi Thông Báo Hệ Thống qua rewardNotificationService
+                // 3. Cấp Khung Avatar (hoặc quy đổi trùng) & Gửi Thông Báo Hệ Thống
+                const frameLine = await grantWeeklyTierFrameSuffix(
+                    String(user._id),
+                    rewardTier.frame?.frameId,
+                    `Top ${rank} Đua Top Gacha Tuần`
+                );
                 await notifyRewardReceived({
                     userId: String(user._id),
                     title: `🏆 Vinh Danh Top ${rank} Đua Top Gacha Tuần!`,
-                    message: `Chúc mừng bạn đã đạt Top ${rank} tuần với ${entry.totalScore} điểm!\nPhần thưởng đã gửi vào Kho Đồ:\n+ ${rewardTier.box?.name || 'Rương Thưởng'}\n+ ${rewardTier.coins} Xu\n+ ${rewardTier.xp} EXP\n+ ${rewardTier.tickets} Vé Gacha!`,
+                    message: `Chúc mừng bạn đã đạt Top ${rank} tuần với ${entry.totalScore} điểm!\nPhần thưởng đã gửi vào Kho Đồ:\n+ ${rewardTier.box?.name || 'Rương Thưởng'}\n+ ${rewardTier.coins} Xu\n+ ${rewardTier.xp} EXP\n+ ${rewardTier.tickets} Vé Gacha!${frameLine}`,
                 });
 
                 winners.push({

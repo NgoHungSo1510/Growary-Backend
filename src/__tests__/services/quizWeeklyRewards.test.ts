@@ -334,18 +334,37 @@ describe('Quiz Weekly Contests & Top 1-2-3 Rewards', () => {
         wireStatefulMocks();
     });
 
-    it('1. generateQuizWeeklyRewards selects active MysteryBoxes matching epic/legendary (Top 1), rare (Top 2), common (Top 3)', async () => {
-        const { epicBox, rareBox, commonBox } = seedBoxes();
-        boxStore.push({ _id: new mongoose.Types.ObjectId(), name: 'Rương Khóa', rarity: 'legendary', isActive: false });
+    it('1. generateQuizWeeklyRewards selects active MysteryBoxes matching Top 1-2-3 pool weights and excludes inactive boxes', async () => {
+        seedBoxes();
+        const lockedBox = { _id: new mongoose.Types.ObjectId(), name: 'Rương Khóa', rarity: 'legendary', isActive: false };
+        boxStore.push(lockedBox);
 
         const rewards = await generateQuizWeeklyRewards();
-        expect(rewards.top1).toMatchObject({ box: { boxId: epicBox._id.toString(), rarity: 'epic' }, coins: 1500, xp: 500, tickets: 3 });
-        expect(rewards.top2).toMatchObject({ box: { boxId: rareBox._id.toString(), rarity: 'rare' }, coins: 1000, xp: 250, tickets: 1 });
-        expect(rewards.top3).toMatchObject({ box: { boxId: commonBox._id.toString(), rarity: 'common' }, coins: 500, xp: 100, tickets: 0 });
+        const activeIds = new Set(boxStore.filter((b) => b.isActive).map((b) => b._id.toString()));
+
+        expect(activeIds.has(rewards.top1.box.boxId ?? '')).toBe(true);
+        expect(rewards.top1.box.boxId).not.toBe(lockedBox._id.toString());
+        expect(['rare', 'epic', 'legendary']).toContain(rewards.top1.box.rarity);
+        expect(rewards.top1.coins).toBeGreaterThanOrEqual(1200);
+        expect(rewards.top1.coins).toBeLessThanOrEqual(2000);
+        expect(rewards.top1.xp).toBeGreaterThanOrEqual(400);
+        expect(rewards.top1.xp).toBeLessThanOrEqual(700);
+        expect(rewards.top1.tickets).toBeGreaterThanOrEqual(2);
+        expect(rewards.top1.tickets).toBeLessThanOrEqual(5);
+
+        expect(activeIds.has(rewards.top2.box.boxId ?? '')).toBe(true);
+        expect(['common', 'rare', 'epic']).toContain(rewards.top2.box.rarity);
+        expect(rewards.top2.coins).toBeGreaterThanOrEqual(800);
+        expect(rewards.top2.coins).toBeLessThanOrEqual(1300);
+
+        expect(activeIds.has(rewards.top3.box.boxId ?? '')).toBe(true);
+        expect(['common', 'rare']).toContain(rewards.top3.box.rarity);
+        expect(rewards.top3.coins).toBeGreaterThanOrEqual(400);
+        expect(rewards.top3.coins).toBeLessThanOrEqual(700);
     });
 
     it('2. distributeWeeklyQuizRewards credits Top 1, 2, 3 users with coins, XP (processLevelUp), tickets, MysteryBox in UserInventory, and mailbox reward notifications; tie-breaks by bestStreak DESC, lastCompletedAt ASC', async () => {
-        const { epicBox, rareBox, commonBox } = seedBoxes();
+        seedBoxes();
         const rewards = await generateQuizWeeklyRewards();
         const { weekStart, weekEnd, startTime, endTime } = getQuizWeekRange(fixedNow);
         const event = await QuizEvent.create({
@@ -364,23 +383,23 @@ describe('Quiz Weekly Contests & Top 1-2-3 Rewards', () => {
         const result = await distributeWeeklyQuizRewards(event._id.toString());
         expect(result?.distributedCount).toBe(3);
         expect(result?.winners.map((w) => w.userId)).toEqual([uTop1._id.toString(), uTop2._id.toString(), uTop3._id.toString()]);
-        expect(uTop1.coins).toBe(1600);
-        expect(uTop1.gachaTickets).toBe(3);
-        expect(uTop1.currentPoints).toBe(500);
-        expect(uTop1.totalPointsEarned).toBe(500);
-        expect(processLevelUp).toHaveBeenCalledWith(uTop1, 500);
-        expect(uTop2.coins).toBe(1100);
-        expect(uTop2.gachaTickets).toBe(1);
-        expect(processLevelUp).toHaveBeenCalledWith(uTop2, 250);
-        expect(uTop3.coins).toBe(600);
-        expect(uTop3.gachaTickets).toBe(0);
-        expect(processLevelUp).toHaveBeenCalledWith(uTop3, 100);
+        expect(uTop1.coins).toBe(100 + rewards.top1.coins);
+        expect(uTop1.gachaTickets).toBe(rewards.top1.tickets);
+        expect(uTop1.currentPoints).toBe(rewards.top1.xp);
+        expect(uTop1.totalPointsEarned).toBe(rewards.top1.xp);
+        if (rewards.top1.xp > 0) expect(processLevelUp).toHaveBeenCalledWith(uTop1, rewards.top1.xp);
+        expect(uTop2.coins).toBe(100 + rewards.top2.coins);
+        expect(uTop2.gachaTickets).toBe(rewards.top2.tickets);
+        if (rewards.top2.xp > 0) expect(processLevelUp).toHaveBeenCalledWith(uTop2, rewards.top2.xp);
+        expect(uTop3.coins).toBe(100 + rewards.top3.coins);
+        expect(uTop3.gachaTickets).toBe(rewards.top3.tickets);
+        if (rewards.top3.xp > 0) expect(processLevelUp).toHaveBeenCalledWith(uTop3, rewards.top3.xp);
         expect(uFourth.coins).toBe(100);
         expect(uFourth.save).not.toHaveBeenCalled();
 
-        expect(inventoryStore.find((i) => i.user.toString() === uTop1._id.toString())?.items[0].mysteryBox?.toString()).toBe(epicBox._id.toString());
-        expect(inventoryStore.find((i) => i.user.toString() === uTop2._id.toString())?.items[0].mysteryBox?.toString()).toBe(rareBox._id.toString());
-        expect(inventoryStore.find((i) => i.user.toString() === uTop3._id.toString())?.items[0].mysteryBox?.toString()).toBe(commonBox._id.toString());
+        expect(inventoryStore.find((i) => i.user.toString() === uTop1._id.toString())?.items[0].mysteryBox?.toString()).toBe(rewards.top1.box.boxId);
+        expect(inventoryStore.find((i) => i.user.toString() === uTop2._id.toString())?.items[0].mysteryBox?.toString()).toBe(rewards.top2.box.boxId);
+        expect(inventoryStore.find((i) => i.user.toString() === uTop3._id.toString())?.items[0].mysteryBox?.toString()).toBe(rewards.top3.box.boxId);
         expect(notificationStore).toHaveLength(3);
         expect(notificationStore.every((n) => n.type === 'reward')).toBe(true);
         expect(eventStore[0].isDistributed).toBe(true);
@@ -409,8 +428,8 @@ describe('Quiz Weekly Contests & Top 1-2-3 Rewards', () => {
         const nonNull = [resA, resB].filter((r) => r !== null);
         expect(nonNull).toHaveLength(1);
         expect(nonNull[0]?.distributedCount).toBe(2);
-        expect(u1.coins).toBe(1600);
-        expect(u2.coins).toBe(1100);
+        expect(u1.coins).toBe(100 + rewards.top1.coins);
+        expect(u2.coins).toBe(100 + rewards.top2.coins);
         expect(u1.save).toHaveBeenCalledTimes(1);
         expect(u2.save).toHaveBeenCalledTimes(1);
         expect(notificationStore).toHaveLength(2);
@@ -466,7 +485,7 @@ describe('Quiz Weekly Contests & Top 1-2-3 Rewards', () => {
         expect(settledCount).toBe(1);
         expect(endedPastWeekly.isDistributed).toBe(true);
         expect(endedPastWeekly.status).toBe('completed');
-        expect(pastWinner.coins).toBe(1600);
+        expect(pastWinner.coins).toBe(100 + rewards.top1.coins);
         expect(pausedPastWeekly.status).toBe('paused');
         expect(pausedPastWeekly.isDistributed).toBe(false);
         expect(pausedUser.coins).toBe(100);
@@ -520,7 +539,7 @@ describe('Quiz Weekly Contests & Top 1-2-3 Rewards', () => {
         expect(result?.distributedCount).toBe(1);
         expect(startedWeekly.isDistributed).toBe(true);
         expect(startedWeekly.status).toBe('completed');
-        expect(champ.coins).toBe(1600);
+        expect(champ.coins).toBe(100 + rewards.top1.coins);
 
         // Future upcoming contest must remain untouched
         expect(futureUpcomingWeekly.status).toBe('upcoming');

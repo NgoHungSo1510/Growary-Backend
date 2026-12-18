@@ -1,10 +1,11 @@
 import mongoose, { Types } from 'mongoose';
-import { GachaWeeklyEvent, IGachaWeeklyEvent } from '../models/GachaWeeklyEvent';
+import { GachaWeeklyEvent, IGachaWeeklyEvent, IWeeklyRewards, IWeeklyRewardTier } from '../models/GachaWeeklyEvent';
 import { GachaLeaderboard, IGachaLeaderboard, LeaderboardRarity } from '../models/GachaLeaderboard';
 import { MysteryBox } from '../models/MysteryBox';
 import { GachaItem } from '../models/GachaItem';
 import { GachaHistory } from '../models/GachaHistory';
-import { GachaItemRarity, GachaLeaderboardEntry, CommunityAchievement } from '@shared';
+import { GachaItemRarity, GachaLeaderboardEntry, CommunityAchievement, QuizWeeklyRewardTierDTO } from '@shared';
+import { generateUnifiedWeeklyRewards } from './weeklyRewardPoolService';
 
 const RARITY_POINTS: Record<GachaItemRarity, number> = {
     normal: 1,
@@ -22,83 +23,25 @@ const RARITY_RANK: Record<GachaItemRarity, number> = {
     legend: 4,
 };
 
+const toEventRewardTier = (tier: QuizWeeklyRewardTierDTO): IWeeklyRewardTier => ({
+    ...tier,
+    box: {
+        ...tier.box,
+        boxId: tier.box.boxId && Types.ObjectId.isValid(tier.box.boxId) ? new Types.ObjectId(tier.box.boxId) : undefined,
+    },
+});
+
 /**
- * Randomly picks boxes from active MysteryBoxes to configure weekly top 1, 2, 3 rewards.
+ * Generates Top 1-2-3 weekly rewards from the shared two-layer weekly reward pool.
+ * @returns Generated IWeeklyRewards payload
  */
-export async function generateWeeklyRewards(): Promise<any> {
-    try {
-        const [epicBoxes, rareBoxes, normalBoxes] = await Promise.all([
-            MysteryBox.find({ isActive: true, rarity: { $in: ['epic', 'legendary', 'legend'] } }),
-            MysteryBox.find({ isActive: true, rarity: 'rare' }),
-            MysteryBox.find({ isActive: true, rarity: { $in: ['common', 'normal'] } }),
-        ]);
-
-        const pick = (list: any[], fallbackName: string, fallbackRarity: string, fallbackColor: string) => {
-            if (list && list.length > 0) {
-                const item = list[Math.floor(Math.random() * list.length)];
-                return {
-                    boxId: item._id as mongoose.Types.ObjectId,
-                    name: item.name,
-                    rarity: item.rarity,
-                    color:
-                        item.rarity === 'legendary' || item.rarity === 'legend'
-                            ? '#F59E0B'
-                            : item.rarity === 'epic'
-                            ? '#A855F7'
-                            : item.rarity === 'rare'
-                            ? '#3B82F6'
-                            : '#94A3B8',
-                };
-            }
-            return {
-                name: fallbackName,
-                rarity: fallbackRarity,
-                color: fallbackColor,
-            };
-        };
-
-        return {
-            top1: {
-                box: pick(epicBoxes, 'Rương Sử Thi Ma Thuật', 'epic', '#A855F7'),
-                coins: 1500,
-                xp: 500,
-                tickets: 3,
-            },
-            top2: {
-                box: pick(rareBoxes, 'Rương Thần Bí Hoàng Kim', 'rare', '#3B82F6'),
-                coins: 1000,
-                xp: 250,
-                tickets: 1,
-            },
-            top3: {
-                box: pick(normalBoxes, 'Rương Gỗ Rừng Sâu', 'normal', '#94A3B8'),
-                coins: 500,
-                xp: 100,
-                tickets: 0,
-            },
-        };
-    } catch {
-        return {
-            top1: {
-                box: { name: 'Rương Sử Thi Ma Thuật', rarity: 'epic', color: '#A855F7' },
-                coins: 1500,
-                xp: 500,
-                tickets: 3,
-            },
-            top2: {
-                box: { name: 'Rương Thần Bí Hoàng Kim', rarity: 'rare', color: '#3B82F6' },
-                coins: 1000,
-                xp: 250,
-                tickets: 1,
-            },
-            top3: {
-                box: { name: 'Rương Gỗ Rừng Sâu', rarity: 'normal', color: '#94A3B8' },
-                coins: 500,
-                xp: 100,
-                tickets: 0,
-            },
-        };
-    }
+export async function generateWeeklyRewards(): Promise<IWeeklyRewards> {
+    const rolled = await generateUnifiedWeeklyRewards();
+    return {
+        top1: toEventRewardTier(rolled.top1),
+        top2: toEventRewardTier(rolled.top2),
+        top3: toEventRewardTier(rolled.top3),
+    };
 }
 
 /**

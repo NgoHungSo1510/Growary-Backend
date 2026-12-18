@@ -56,6 +56,16 @@ export const quizLeaderboardQuerySchema = z.object({
         .optional(),
 });
 
+const weeklyRewardFrameSchema = z.object({
+    frameId: z.string().trim().min(1).max(80),
+    name: z.string().trim().min(1).max(100),
+    rarity: z.enum(['common', 'rare', 'epic', 'legend']),
+    visualMode: z.enum(['solid', 'split', 'themed', 'animated']).optional(),
+    colors: z.array(z.string().regex(hexColorRegex, 'Màu khung phải là mã Hex #RRGGBB')).max(6).optional(),
+    animationType: z.enum(['none', 'spin', 'pulse', 'shimmer']).optional(),
+    badgeIcon: z.string().trim().max(20).optional(),
+});
+
 const quizWeeklyRewardTierSchema = z.object({
     box: z.object({
         boxId: z.string().regex(objectIdRegex, 'boxId phải là MongoDB ObjectId').optional(),
@@ -66,6 +76,7 @@ const quizWeeklyRewardTierSchema = z.object({
     coins: z.number().int().min(0).max(100000),
     xp: z.number().int().min(0).max(100000),
     tickets: z.number().int().min(0).max(1000),
+    frame: weeklyRewardFrameSchema.nullable().optional(),
 });
 
 export const quizWeeklyRewardsSchema = z.object({

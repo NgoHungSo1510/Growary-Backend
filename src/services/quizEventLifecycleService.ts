@@ -42,6 +42,17 @@ function serializeWeeklyTier(tier: IQuizWeeklyRewardTier): QuizWeeklyRewardTierD
         coins: tier.coins,
         xp: tier.xp,
         tickets: tier.tickets,
+        frame: tier.frame
+            ? {
+                  frameId: tier.frame.frameId,
+                  name: tier.frame.name,
+                  rarity: tier.frame.rarity,
+                  visualMode: tier.frame.visualMode,
+                  colors: tier.frame.colors,
+                  animationType: tier.frame.animationType,
+                  badgeIcon: tier.frame.badgeIcon,
+              }
+            : null,
     };
 }
 

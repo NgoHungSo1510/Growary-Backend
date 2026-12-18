@@ -198,6 +198,7 @@ export async function pickLeastOwnedEventFrame(
     preferredRarities?: AvatarFrameRarity[],
     excludeFrameIds?: string[]
 ): Promise<AvatarFrameDTO | null> {
+    if (!AvatarFrame || typeof AvatarFrame.find !== 'function') return null;
     const query: Record<string, unknown> = { sourcePool: 'event', isActive: true };
     if (preferredRarities && preferredRarities.length > 0) query.rarity = { $in: preferredRarities };
     if (excludeFrameIds && excludeFrameIds.length > 0) query.frameId = { $nin: excludeFrameIds };

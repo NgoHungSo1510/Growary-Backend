@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { QuizWeeklyAutoConfigDTO, QuizWeeklyRewardTierDTO, QuizWeeklyRewardsDTO } from '@shared';
-import { QuizEvent, IQuizEvent, QuizAttempt, MysteryBox, IMysteryBox, User, IUser, SystemConfig } from '../models';
+import { QuizEvent, IQuizEvent, QuizAttempt, MysteryBox, User, IUser, SystemConfig } from '../models';
 import { IQuizWeeklyRewards, IQuizWeeklyRewardTier } from '../models/QuizEvent';
 import { AppError } from '../middleware/errorHandler';
 import { upsertOrIncrementInventoryItem } from '../utils/inventoryUpsertHelper';
@@ -8,6 +8,7 @@ import { notifyRewardReceived } from './rewardNotificationService';
 import { processLevelUp } from './levelService';
 import { mapGachaRarityToBoxRarity } from './gachaTierService';
 import { syncQuizEventStatuses } from './quizEventLifecycleService';
+import { generateUnifiedWeeklyRewards, grantWeeklyTierFrameSuffix } from './weeklyRewardPoolService';
 
 const QUIZ_WEEKLY_CONFIG_KEY = 'quiz_weekly_auto_rotate';
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -16,14 +17,6 @@ const DEFAULT_WEEKLY_AUTO_CONFIG: QuizWeeklyAutoConfigDTO = {
     defaultAttemptsPerDay: 3,
     defaultQuestionsPerAttempt: 5,
     defaultRewardPerCorrect: 50,
-};
-const RARITY_COLOR_MAP: Record<string, string> = {
-    legendary: '#F59E0B', legend: '#F59E0B', epic: '#A855F7', rare: '#3B82F6', common: '#94A3B8', normal: '#94A3B8',
-};
-const FALLBACK_WEEKLY_REWARDS: QuizWeeklyRewardsDTO = {
-    top1: { box: { name: 'Rương Sử Thi Ma Thuật', rarity: 'epic', color: '#A855F7' }, coins: 1500, xp: 500, tickets: 3 },
-    top2: { box: { name: 'Rương Thần Bí Hoàng Kim', rarity: 'rare', color: '#3B82F6' }, coins: 1000, xp: 250, tickets: 1 },
-    top3: { box: { name: 'Rương Gỗ Rừng Sâu', rarity: 'common', color: '#94A3B8' }, coins: 500, xp: 100, tickets: 0 },
 };
 
 export interface QuizWeekRange { weekStart: string; weekEnd: string; startTime: Date; endTime: Date; }
@@ -54,12 +47,6 @@ function isDuplicateKeyError(error: unknown): boolean {
     if (Reflect.get(error, 'code') === 11000) return true;
     const cause = Reflect.get(error, 'cause');
     return typeof cause === 'object' && cause !== null && Reflect.get(cause, 'code') === 11000;
-}
-
-function pickTierBox(list: IMysteryBox[], fb: QuizWeeklyRewardTierDTO['box']): QuizWeeklyRewardTierDTO['box'] {
-    if (list.length === 0) return fb;
-    const chosen = list[Math.floor(Math.random() * list.length)];
-    return { boxId: chosen._id.toString(), name: chosen.name, rarity: chosen.rarity, color: RARITY_COLOR_MAP[chosen.rarity] ?? fb.color };
 }
 
 async function resolveBoxIdForTier(tier: AnyWeeklyRewardTier): Promise<string | mongoose.Types.ObjectId | undefined> {
@@ -121,25 +108,11 @@ export async function updateQuizWeeklyAutoConfig(input: QuizWeeklyAutoConfigDTO)
 }
 
 /**
- * Picks active MysteryBoxes matching Top 1 (epic/legendary), Top 2 (rare), and Top 3 (common)
- * alongside currency rewards matching Gacha weekly tiers.
+ * Generates Top 1–2–3 weekly quiz rewards from the shared two-layer weekly reward pool.
  * @returns Generated QuizWeeklyRewardsDTO payload
  */
 export async function generateQuizWeeklyRewards(): Promise<QuizWeeklyRewardsDTO> {
-    try {
-        const [epicBoxes, rareBoxes, commonBoxes] = await Promise.all([
-            MysteryBox.find({ isActive: true, rarity: { $in: ['epic', 'legendary'] } }),
-            MysteryBox.find({ isActive: true, rarity: 'rare' }),
-            MysteryBox.find({ isActive: true, rarity: { $in: ['common', 'normal'] } }),
-        ]);
-        return {
-            top1: { ...FALLBACK_WEEKLY_REWARDS.top1, box: pickTierBox(epicBoxes, FALLBACK_WEEKLY_REWARDS.top1.box) },
-            top2: { ...FALLBACK_WEEKLY_REWARDS.top2, box: pickTierBox(rareBoxes, FALLBACK_WEEKLY_REWARDS.top2.box) },
-            top3: { ...FALLBACK_WEEKLY_REWARDS.top3, box: pickTierBox(commonBoxes, FALLBACK_WEEKLY_REWARDS.top3.box) },
-        };
-    } catch {
-        return FALLBACK_WEEKLY_REWARDS;
-    }
+    return generateUnifiedWeeklyRewards();
 }
 
 /**
@@ -263,10 +236,15 @@ export async function distributeWeeklyQuizRewards(
             }
 
             const boxName = rewardTier.box?.name || 'Rương Thưởng';
+            const frameLine = await grantWeeklyTierFrameSuffix(
+                user._id.toString(),
+                rewardTier.frame?.frameId,
+                `Top ${rank} "${locked.title}"`
+            );
             await notifyRewardReceived({
                 userId: user._id.toString(),
                 title: `🏆 Vinh Danh Top ${rank} Đua Top Quiz Tuần!`,
-                message: `Chúc mừng bạn đạt Top ${rank} "${locked.title}" với ${entry.totalScore} điểm!\nPhần thưởng đã gửi vào Kho Đồ:\n+ ${boxName}\n+ ${rewardTier.coins} Xu\n+ ${rewardTier.xp} EXP\n+ ${rewardTier.tickets} Vé Gacha!`,
+                message: `Chúc mừng bạn đạt Top ${rank} "${locked.title}" với ${entry.totalScore} điểm!\nPhần thưởng đã gửi vào Kho Đồ:\n+ ${boxName}\n+ ${rewardTier.coins} Xu\n+ ${rewardTier.xp} EXP\n+ ${rewardTier.tickets} Vé Gacha!${frameLine}`,
                 relatedId: locked._id.toString(),
             });
             winners.push({ rank, userId: user._id.toString(), score: entry.totalScore, boxName });
