@@ -16,6 +16,7 @@ export interface GachaSeedSpec {
     probability: number;
     tier: number;
     isTierKey?: boolean;
+    rewardFrameId?: string | null;
 }
 
 export const GACHA_TIERS_LOW: GachaSeedSpec[] = [
@@ -53,7 +54,7 @@ export const GACHA_TIERS_LOW: GachaSeedSpec[] = [
     { name: 'Mảnh Voucher Trà Sữa 30k x2', description: '2 mảnh Voucher Trà Sữa 30k vào Kho', type: 'special_item', specialType: 'frag_trasua', specialValue: 30000, rewardForm: 'fragment', quantity: 2, rarity: 'rare', probability: 7, tier: 3 },
     { name: 'Vé Giảm Giá 3k (Nguyên)', description: 'Vé Giảm Giá 3k nguyên vẹn vào Kho', type: 'special_item', specialType: 'discount_3k', specialValue: 3000, rewardForm: 'full', quantity: 1, rarity: 'epic', probability: 9, tier: 3 },
     { name: 'Vé Giảm 5k Ship (Nguyên)', description: 'Vé Giảm 5k Ship nguyên vẹn vào Kho', type: 'special_item', specialType: 'ship_5k', specialValue: 5000, rewardForm: 'full', quantity: 1, rarity: 'epic', probability: 6, tier: 3 },
-    { name: 'Chìa Khóa Tầng 4: Túi Xu Đồng', description: 'Túi Xu Đồng (500 Xu) + Thăng Tầng 4!', type: 'special_item', specialType: 'coin', specialValue: 500, rewardForm: 'full', quantity: 1, rarity: 'legend', probability: 3, tier: 3, isTierKey: true },
+    { name: 'Chìa Khóa Tầng 4: Túi Xu Đồng', description: 'Túi Xu Đồng (500 Xu) + Khung Sắc Tia Lửa Khởi Đầu + Thăng Tầng 4!', type: 'special_item', specialType: 'coin', specialValue: 500, rewardForm: 'full', quantity: 1, rarity: 'legend', probability: 3, tier: 3, isTierKey: true, rewardFrameId: 'frame_gacha_3_spark' },
 
     // TIER 4 (4 Normal=55, 3 Rare=27, 2 Epic=15, 1 Legend Key=3)
     { name: '60 Xu Tầng 4', description: 'Nhận ngay 60 Xu vào tài khoản', type: 'coins', value: 60, rarity: 'normal', probability: 18, tier: 4 },
@@ -89,5 +90,5 @@ export const GACHA_TIERS_LOW: GachaSeedSpec[] = [
     { name: 'Rương Chiến Binh Kỷ Luật', description: 'Rương mùa Hiếm vào Kho cá nhân', type: 'mystery_box', boxItemType: 'box_season_1_rare', boxFallbackRarity: 'rare', quantity: 1, rarity: 'rare', probability: 7, tier: 6 },
     { name: 'Vé Giảm Giá 7k (Nguyên)', description: 'Vé Giảm Giá 7k nguyên vẹn vào Kho', type: 'special_item', specialType: 'discount_7k', specialValue: 7000, rewardForm: 'full', quantity: 1, rarity: 'epic', probability: 9, tier: 6 },
     { name: 'Vé Giảm 10k Ship (Nguyên)', description: 'Vé Giảm 10k Ship nguyên vẹn vào Kho', type: 'special_item', specialType: 'ship_10k', specialValue: 10000, rewardForm: 'full', quantity: 1, rarity: 'epic', probability: 6, tier: 6 },
-    { name: 'Chìa Khóa Tầng 7: Túi Xu Bạc', description: 'Túi Xu Bạc (1000 Xu) + Thăng Tầng 7!', type: 'special_item', specialType: 'coin', specialValue: 1000, rewardForm: 'full', quantity: 1, rarity: 'legend', probability: 3, tier: 6, isTierKey: true },
+    { name: 'Chìa Khóa Tầng 7: Túi Xu Bạc', description: 'Túi Xu Bạc (1000 Xu) + Khung Song Sắc Băng – Hỏa + Thăng Tầng 7!', type: 'special_item', specialType: 'coin', specialValue: 1000, rewardForm: 'full', quantity: 1, rarity: 'legend', probability: 3, tier: 6, isTierKey: true, rewardFrameId: 'frame_gacha_6_twin' },
 ];

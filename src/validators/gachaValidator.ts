@@ -7,6 +7,18 @@ const optionalObjectIdSchema = z.preprocess(
     z.string().regex(objectIdRegex, 'ID tham chiếu không hợp lệ').optional()
 );
 
+export const gachaItemRewardFrameSchema = z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+    z
+        .string()
+        .trim()
+        .min(3, 'rewardFrameId phải có ít nhất 3 ký tự')
+        .max(80, 'rewardFrameId tối đa 80 ký tự')
+        .regex(/^[a-zA-Z0-9_-]+$/, 'rewardFrameId chỉ gồm chữ, số, _ hoặc -')
+        .nullable()
+        .optional()
+);
+
 export const gachaItemTypeSchema = z.enum([
     'coins',
     'xp',
@@ -45,6 +57,7 @@ const gachaItemBaseSchema = z.object({
         .max(12, 'Tầng tối đa là 12'),
     imageUrl: z.string().trim().max(500, 'URL ảnh tối đa 500 ký tự').optional(),
     isTierKey: z.boolean().optional(),
+    rewardFrameId: gachaItemRewardFrameSchema,
     isActive: z.boolean().optional(),
 });
 

@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import {
+    AvatarFrameDTO,
     GachaItemDTO,
     GachaItemPopulatedMysteryBox,
     GachaItemPopulatedReward,
@@ -7,7 +8,8 @@ import {
     GachaItemType,
     GachaRarity,
 } from '@shared';
-import { GachaItem, IGachaItem, MysteryBox, Reward, SpecialItem } from '../models';
+import { AvatarFrame, GachaItem, IGachaItem, MysteryBox, Reward, SpecialItem } from '../models';
+import type { IAvatarFrame } from '../models/AvatarFrame';
 import { AppError } from '../middleware/errorHandler';
 import type { CreateGachaItemInput, UpdateGachaItemInput } from '../validators/gachaValidator';
 import { upsertOrIncrementInventoryItem } from '../utils/inventoryUpsertHelper';
@@ -41,6 +43,7 @@ type GachaItemSource =
           tier: number;
           imageUrl?: string;
           isTierKey?: boolean;
+          rewardFrameId?: string | null;
           isActive: boolean;
       };
 
@@ -96,14 +99,85 @@ function mapPopulatedSpecialItem(value: unknown): string | GachaItemPopulatedSpe
     return String(value);
 }
 
+function toAvatarFrameDTO(doc: Pick<
+    IAvatarFrame,
+    '_id' | 'frameId' | 'name' | 'description' | 'rarity' | 'sourcePool' | 'visualMode' | 'colors' | 'animationType' | 'badgeIcon' | 'themeTag' | 'exclusiveBoxId' | 'isActive' | 'order'
+>): AvatarFrameDTO {
+    return {
+        ...(doc._id ? { _id: String(doc._id) } : {}),
+        frameId: doc.frameId,
+        name: doc.name,
+        description: doc.description ?? '',
+        rarity: doc.rarity,
+        sourcePool: doc.sourcePool,
+        visualMode: doc.visualMode,
+        colors: Array.isArray(doc.colors) && doc.colors.length > 0 ? doc.colors : ['#6366F1'],
+        animationType: doc.animationType ?? 'none',
+        ...(doc.badgeIcon ? { badgeIcon: doc.badgeIcon } : {}),
+        ...(doc.themeTag ? { themeTag: doc.themeTag } : {}),
+        exclusiveBoxId: doc.exclusiveBoxId ? String(doc.exclusiveBoxId) : null,
+        isActive: doc.isActive ?? true,
+        order: doc.order ?? 0,
+    };
+}
+
+/**
+ * Batch-fetches AvatarFrame records referenced by `rewardFrameId` using a single `$in` query
+ * to avoid N+1 `findOne` calls inside formatting loops.
+ *
+ * @param items - Items carrying optional `rewardFrameId`
+ * @returns Map keyed by `frameId` with serialized `AvatarFrameDTO` values
+ */
+export async function loadRewardFrameMap(
+    items: ReadonlyArray<{ rewardFrameId?: string | null }>
+): Promise<Map<string, AvatarFrameDTO>> {
+    const frameIds = Array.from(
+        new Set(
+            items
+                .map((it) => (typeof it.rewardFrameId === 'string' ? it.rewardFrameId.trim() : ''))
+                .filter(Boolean)
+        )
+    );
+    const frameMap = new Map<string, AvatarFrameDTO>();
+    if (frameIds.length === 0 || !AvatarFrame || typeof AvatarFrame.find !== 'function') {
+        return frameMap;
+    }
+    const docs = await AvatarFrame.find({ frameId: { $in: frameIds } });
+    for (const doc of docs) {
+        frameMap.set(doc.frameId, toAvatarFrameDTO(doc));
+    }
+    return frameMap;
+}
+
+async function assertValidGachaRewardFrameId(rewardFrameId?: string | null): Promise<string | null> {
+    if (!rewardFrameId || !rewardFrameId.trim()) return null;
+    const trimmed = rewardFrameId.trim();
+    const frame = await AvatarFrame.findOne({ frameId: trimmed });
+    if (!frame) {
+        throw new AppError(400, `Không tìm thấy khung avatar "${trimmed}"`, 'FRAME_NOT_FOUND');
+    }
+    if (frame.sourcePool !== 'gacha' && frame.sourcePool !== 'event') {
+        throw new AppError(
+            400,
+            'Ô Vòng Quay chỉ được gắn khung thuộc pool Vòng Quay (gacha) hoặc Sự kiện (event), không thể dùng khung pool Rương/Sổ mùa',
+            'INVALID_FRAME_POOL'
+        );
+    }
+    return frame.frameId;
+}
+
 /**
  * Formats a GachaItem Mongoose document or lean object into a clean GachaItemDTO
- * with resolved reference image/icon fallbacks and normalized rewardAmount.
+ * with resolved reference image/icon fallbacks, normalized rewardAmount, and optional rewardFrame.
  *
  * @param doc - GachaItem document or lean record
+ * @param frameMap - Preloaded frame map from `loadRewardFrameMap`
  * @returns Standardized GachaItemDTO
  */
-export function formatGachaItemDTO(doc: GachaItemSource): GachaItemDTO {
+export function formatGachaItemDTO(
+    doc: GachaItemSource,
+    frameMap?: Map<string, AvatarFrameDTO>
+): GachaItemDTO {
     const rewardId = mapPopulatedReward(doc.rewardId);
     const mysteryBoxId = mapPopulatedMysteryBox(doc.mysteryBoxId);
     const specialItemId = mapPopulatedSpecialItem(doc.specialItemId);
@@ -117,6 +191,11 @@ export function formatGachaItemDTO(doc: GachaItemSource): GachaItemDTO {
     const isCurrency = doc.type === 'coins' || doc.type === 'xp' || doc.type === 'tickets';
     const quantity = doc.quantity ?? 1;
     const rewardAmount = isCurrency ? doc.value : quantity;
+    const rewardFrameId =
+        typeof doc.rewardFrameId === 'string' && doc.rewardFrameId.trim()
+            ? doc.rewardFrameId.trim()
+            : null;
+    const rewardFrame = rewardFrameId && frameMap ? frameMap.get(rewardFrameId) ?? null : null;
 
     return {
         _id: String(doc._id),
@@ -136,6 +215,8 @@ export function formatGachaItemDTO(doc: GachaItemSource): GachaItemDTO {
         iconUrl: resolvedImage,
         rewardAmount,
         isTierKey: doc.isTierKey ?? false,
+        rewardFrameId,
+        rewardFrame,
         isActive: doc.isActive,
     };
 }
@@ -171,7 +252,8 @@ export async function listGachaItems(tier?: number): Promise<GachaItemDTO[]> {
         .sort({ tier: 1, probability: -1 })
         .lean();
 
-    return items.map((item) => formatGachaItemDTO(item));
+    const frameMap = await loadRewardFrameMap(items);
+    return items.map((item) => formatGachaItemDTO(item, frameMap));
 }
 
 /**
@@ -191,6 +273,7 @@ export async function createGachaItem(
     }
 
     await assertReferencedTargetExists(payload);
+    const validFrameId = await assertValidGachaRewardFrameId(payload.rewardFrameId);
 
     const item = new GachaItem({
         name: payload.name,
@@ -207,6 +290,7 @@ export async function createGachaItem(
         tier: payload.tier,
         imageUrl: payload.imageUrl,
         isTierKey: payload.isTierKey ?? false,
+        rewardFrameId: validFrameId,
         isActive: payload.isActive ?? true,
         createdBy: creatorId,
     });
@@ -216,7 +300,9 @@ export async function createGachaItem(
         .populate('rewardId mysteryBoxId specialItemId')
         .lean();
 
-    return formatGachaItemDTO(populated || item);
+    const target = populated || item;
+    const frameMap = await loadRewardFrameMap([target]);
+    return formatGachaItemDTO(target, frameMap);
 }
 
 /**
@@ -242,6 +328,15 @@ export async function updateGachaItem(id: string, payload: UpdateGachaItemInput)
 
     const setFields: Record<string, unknown> = { ...payload };
     const unsetFields: Record<string, 1> = {};
+
+    if (payload.rewardFrameId !== undefined) {
+        if (payload.rewardFrameId === null) {
+            delete setFields.rewardFrameId;
+            unsetFields.rewardFrameId = 1;
+        } else {
+            setFields.rewardFrameId = await assertValidGachaRewardFrameId(payload.rewardFrameId);
+        }
+    }
 
     if (payload.type === 'coins' || payload.type === 'xp' || payload.type === 'tickets') {
         unsetFields.rewardId = 1;
@@ -277,7 +372,8 @@ export async function updateGachaItem(id: string, payload: UpdateGachaItemInput)
         throw new AppError(404, 'Gacha item not found');
     }
 
-    return formatGachaItemDTO(updated);
+    const frameMap = await loadRewardFrameMap([updated]);
+    return formatGachaItemDTO(updated, frameMap);
 }
 
 /**

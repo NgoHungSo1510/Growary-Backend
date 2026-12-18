@@ -1,6 +1,7 @@
 import mongoose, { Types } from 'mongoose';
 import { GACHA_TIERS_LOW } from '../../seeds/data/gachaTiersLow';
 import { GACHA_TIERS_HIGH } from '../../seeds/data/gachaTiersHigh';
+import { GACHA_AVATAR_FRAMES } from '../../seeds/data/avatarFramesGacha';
 import { GACHA_WHEEL_SPECS, seedGachaWheel, type GachaSeedSpec } from '../../seeds/seed_gacha';
 import { BASE_SPECIAL_ITEMS, SHOP_FRAGMENT_SPECIAL_ITEMS } from '../../seeds/seedEconomyItems';
 import { MYSTERY_BOXES_DATA } from '../../seeds/seedMysteryBoxes';
@@ -90,6 +91,32 @@ describe('Gacha 12-Tier 120-Item Wheel Seed Data', () => {
         expect(tier12Keys).toHaveLength(0);
     });
 
+    it('attaches valid gacha-pool rewardFrameId to milestone Tiers 3, 6, 9 (isTierKey) and Tier 12 Apex', () => {
+        const gachaFrameMap = new Map(GACHA_AVATAR_FRAMES.map((f) => [f.frameId, f]));
+        const byTier = groupByTier(GACHA_WHEEL_SPECS);
+
+        for (const tier of [3, 6, 9]) {
+            const keySlot = (byTier.get(tier) ?? []).find((item) => item.isTierKey === true);
+            expect(keySlot?.rewardFrameId).toBeTruthy();
+            const frame = gachaFrameMap.get(keySlot!.rewardFrameId!);
+            expect(frame).toBeDefined();
+            expect(frame?.sourcePool).toBe('gacha');
+        }
+
+        expect((byTier.get(3) ?? []).find((i) => i.isTierKey)?.rewardFrameId).toBe('frame_gacha_3_spark');
+        expect((byTier.get(6) ?? []).find((i) => i.isTierKey)?.rewardFrameId).toBe('frame_gacha_6_twin');
+        expect((byTier.get(9) ?? []).find((i) => i.isTierKey)?.rewardFrameId).toBe('frame_gacha_9_astral');
+
+        const tier12FrameSlots = (byTier.get(12) ?? []).filter((item) => Boolean(item.rewardFrameId));
+        expect(tier12FrameSlots).toHaveLength(1);
+        expect(tier12FrameSlots[0].rarity).toBe('legend');
+        expect(tier12FrameSlots[0].isTierKey).toBeFalsy();
+        const apexFrame = gachaFrameMap.get(tier12FrameSlots[0].rewardFrameId!);
+        expect(apexFrame).toBeDefined();
+        expect(apexFrame?.sourcePool).toBe('gacha');
+        expect(apexFrame?.rarity).toBe('legend');
+    });
+
     it('covers all 24 MysteryBox itemTypes from seedMysteryBoxes, all 26 SpecialItem (type/value) pairs from seedEconomyItems, and shop Rewards', () => {
         const referencedBoxTypes = new Set(
             GACHA_WHEEL_SPECS.filter((i) => i.type === 'mystery_box').map((i) => i.boxItemType)
@@ -146,6 +173,7 @@ describe('Gacha 12-Tier 120-Item Wheel Seed Data', () => {
                 probability: spec.probability,
                 tier: spec.tier,
                 isTierKey: spec.isTierKey,
+                rewardFrameId: spec.rewardFrameId,
             };
 
             const parsed = createGachaItemSchema.safeParse(payload);
@@ -201,6 +229,9 @@ describe('Gacha 12-Tier 120-Item Wheel Seed Data', () => {
             );
             const keyItems = payloads.filter((p) => p.isTierKey === true);
             expect(keyItems).toHaveLength(11);
+
+            const frameLinkedItems = payloads.filter((p) => typeof p.rewardFrameId === 'string' && p.rewardFrameId.length > 0);
+            expect(frameLinkedItems).toHaveLength(4);
 
             const resolvedRewardCount = payloads.filter((p) => p.type === 'item' && p.rewardId).length;
             expect(resolvedRewardCount).toBe(5);

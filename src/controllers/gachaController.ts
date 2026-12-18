@@ -11,8 +11,13 @@ import {
     getGachaTierKeyConfig,
     selectGachaSpinItem,
 } from '../services/gachaKeyService';
-import { formatGachaItemDTO, grantGachaWarehouseReward } from '../services/gachaWheelAdminService';
-import { GachaItemRarity } from '@shared';
+import {
+    formatGachaItemDTO,
+    grantGachaWarehouseReward,
+    loadRewardFrameMap,
+} from '../services/gachaWheelAdminService';
+import { grantAvatarFrameToUser } from '../services/avatarFrameService';
+import { GachaItemRarity, GrantAvatarFrameResultDTO } from '@shared';
 
 function seededRandom(seed: number) {
     const x = Math.sin(seed) * 10000;
@@ -62,7 +67,8 @@ export const getGachaItems = async (
                     .lean();
             }
         }
-        const formattedItems = shuffleDaily(items.map((item) => formatGachaItemDTO(item)));
+        const frameMap = await loadRewardFrameMap(items);
+        const formattedItems = shuffleDaily(items.map((item) => formatGachaItemDTO(item, frameMap)));
         const keyConfig = await getGachaTierKeyConfig();
         const keyProgress = buildKeyProgress(user.gachaTier, user.gachaSpinsInTier || 0, keyConfig);
         res.json({ items: formattedItems, currentTier: user.gachaTier, keyProgress });
@@ -269,7 +275,22 @@ export const spinGacha = async (
         await user.save();
         const keyProgress = buildKeyProgress(user.gachaTier, user.gachaSpinsInTier || 0, keyConfig);
 
-        const wonItemDto = formatGachaItemDTO(selectedItem);
+        let frameGrant: GrantAvatarFrameResultDTO | null = null;
+        if (selectedItem.rewardFrameId) {
+            const sourceLabel = selectedItem.isTierKey
+                ? `Chìa Khóa Tầng ${selectedItem.tier} Vòng Quay`
+                : `Vòng Quay Tầng ${selectedItem.tier}`;
+            frameGrant = await grantAvatarFrameToUser(
+                user._id.toString(),
+                selectedItem.rewardFrameId,
+                sourceLabel
+            );
+        }
+
+        const wonItemFrameMap = frameGrant?.frame
+            ? new Map([[frameGrant.frame.frameId, frameGrant.frame]])
+            : await loadRewardFrameMap([selectedItem]);
+        const wonItemDto = formatGachaItemDTO(selectedItem, wonItemFrameMap);
 
         await GachaHistory.create({
             userId: user._id,
@@ -304,6 +325,7 @@ export const spinGacha = async (
         const xpWon = selectedItem.type === 'xp' ? (selectedItem.value || 0) : 0;
         await seasonPassHooks.onGachaSpun(user._id.toString(), coinsWon, xpWon);
 
+        const conv = frameGrant?.convertedDuplicate ? frameGrant.conversion : undefined;
         res.json({
             success: true,
             wonItem: wonItemDto,
@@ -312,10 +334,11 @@ export const spinGacha = async (
             triggeredPity,
             scoreGained,
             keyProgress,
+            frameGrant,
             newStats: {
-                coins: user.coins,
-                xp: user.xp,
-                gachaTickets: user.gachaTickets,
+                coins: user.coins + (conv?.coins ?? 0),
+                xp: user.xp + (conv?.xp ?? 0),
+                gachaTickets: user.gachaTickets + (conv?.tickets ?? 0),
                 gachaTier: user.gachaTier,
                 gachaSpinsInTier: user.gachaSpinsInTier ?? 0,
             },

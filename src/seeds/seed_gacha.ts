@@ -115,6 +115,7 @@ export async function seedGachaWheel(): Promise<number> {
             probability: spec.probability,
             tier: spec.tier,
             isTierKey: Boolean(spec.isTierKey),
+            rewardFrameId: spec.rewardFrameId ?? null,
             isActive: true,
             createdBy: adminUser._id,
         };

@@ -35,7 +35,7 @@ export const GACHA_TIERS_HIGH: GachaSeedSpec[] = [
     { name: 'Rương Vàng Nhỏ (3000 Xu)', description: 'Rương Vàng Nhỏ nguyên vẹn vào Kho', type: 'special_item', specialType: 'coin', specialValue: 3000, rewardForm: 'full', quantity: 1, rarity: 'rare', probability: 7, tier: 9 },
     { name: 'Sách EXP Cao Cấp (3000 EXP)', description: 'Sách EXP Cao Cấp nguyên vẹn vào Kho', type: 'special_item', specialType: 'exp', specialValue: 3000, rewardForm: 'full', quantity: 1, rarity: 'epic', probability: 9, tier: 9 },
     { name: 'Sổ Tay Premium (Shop)', description: 'Nhận trực tiếp Voucher Sổ Tay Premium', type: 'item', rewardTitle: 'Sổ Tay Premium', rarity: 'epic', probability: 6, tier: 9 },
-    { name: 'Chìa Khóa Tầng 10: Túi Vé Gacha (X5)', description: 'Túi Vé Gacha (X5) nguyên vẹn + Thăng Tầng 10!', type: 'special_item', specialType: 'gacha_ticket', specialValue: 5, rewardForm: 'full', quantity: 1, rarity: 'legend', probability: 3, tier: 9, isTierKey: true },
+    { name: 'Chìa Khóa Tầng 10: Túi Vé Gacha (X5)', description: 'Túi Vé Gacha (X5) + Khung Dấu Ấn Tinh Tú Tầng Chín + Thăng Tầng 10!', type: 'special_item', specialType: 'gacha_ticket', specialValue: 5, rewardForm: 'full', quantity: 1, rarity: 'legend', probability: 3, tier: 9, isTierKey: true, rewardFrameId: 'frame_gacha_9_astral' },
 
     // TIER 10 (4 Normal=55, 3 Rare=27, 2 Epic=15, 1 Legend Key=3)
     { name: '350 Xu Tầng 10', description: 'Nhận ngay 350 Xu vào tài khoản', type: 'coins', value: 350, rarity: 'normal', probability: 18, tier: 10 },
@@ -70,6 +70,6 @@ export const GACHA_TIERS_HIGH: GachaSeedSpec[] = [
     { name: 'Vé Free Ship Vô Hạn', description: 'Vé Free Ship Toàn Phần nguyên vẹn vào Kho', type: 'special_item', specialType: 'coupon_freeship', specialValue: 15000, rewardForm: 'full', quantity: 1, rarity: 'rare', probability: 8, tier: 12 },
     { name: 'Rương Gacha (X10)', description: 'Rương Gacha (X10) nguyên vẹn vào Kho', type: 'special_item', specialType: 'gacha_ticket', specialValue: 10, rewardForm: 'full', quantity: 1, rarity: 'epic', probability: 10, tier: 12 },
     { name: 'Kho Báu Thánh Giả Vô Ngân', description: 'Rương mùa Huyền Thoại vào Kho cá nhân', type: 'mystery_box', boxItemType: 'box_season_1_legendary', boxFallbackRarity: 'legendary', quantity: 1, rarity: 'epic', probability: 8, tier: 12 },
-    { name: 'Kho Báu Rồng Thần (Apex)', description: 'Kho Báu Rồng Thần Tối Thượng vào Kho!', type: 'mystery_box', boxItemType: 'box_legendary_3', boxFallbackRarity: 'legendary', quantity: 1, rarity: 'legend', probability: 5, tier: 12, isTierKey: false },
+    { name: 'Kho Báu Rồng Thần (Apex)', description: 'Kho Báu Rồng Thần Tối Thượng vào Kho + Khung Vương Miện Đỉnh Tháp Mười Hai!', type: 'mystery_box', boxItemType: 'box_legendary_3', boxFallbackRarity: 'legendary', quantity: 1, rarity: 'legend', probability: 5, tier: 12, isTierKey: false, rewardFrameId: 'frame_gacha_12_apex' },
     { name: 'Tai Nghe Bluetooth (Shop Apex)', description: 'Nhận trực tiếp Voucher Tai Nghe Bluetooth', type: 'item', rewardTitle: 'Tai Nghe Bluetooth', rarity: 'legend', probability: 3, tier: 12, isTierKey: false },
 ];
