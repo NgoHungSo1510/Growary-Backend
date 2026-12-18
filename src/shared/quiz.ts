@@ -41,6 +41,14 @@ export interface QuizWeeklyAutoConfigDTO {
     defaultRewardPerCorrect: number;
 }
 
+export interface QuizScheduleThreeMonthsResponseDTO {
+    createdCount: number;
+    skippedCount: number;
+    createdWeeks: string[];
+    skippedWeeks: string[];
+    events: QuizEventDTO[];
+}
+
 export interface QuizTopicDTO {
     _id: string;
     name: string;
