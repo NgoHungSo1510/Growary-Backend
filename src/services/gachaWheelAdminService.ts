@@ -330,7 +330,10 @@ export async function updateGachaItem(id: string, payload: UpdateGachaItemInput)
     const unsetFields: Record<string, 1> = {};
 
     if (payload.rewardFrameId !== undefined) {
-        if (payload.rewardFrameId === null) {
+        if (
+            payload.rewardFrameId === null ||
+            (typeof payload.rewardFrameId === 'string' && payload.rewardFrameId.trim() === '')
+        ) {
             delete setFields.rewardFrameId;
             unsetFields.rewardFrameId = 1;
         } else {

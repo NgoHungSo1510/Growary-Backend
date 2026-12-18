@@ -462,6 +462,16 @@ describe('V3.3 Task 6: Gacha Wheel 12-Tier Frame Rewards & Duplicate Conversion'
             );
             expect(dto.rewardFrameId).toBeNull();
             expect(dto.rewardFrame).toBeNull();
+
+            // Direct empty/whitespace string bypasses Zod -> must still $unset cleanly
+            await updateGachaItem(itemId, { rewardFrameId: '   ' });
+            expect(GachaItem.findByIdAndUpdate).toHaveBeenLastCalledWith(
+                itemId,
+                expect.objectContaining({
+                    $unset: expect.objectContaining({ rewardFrameId: 1 }),
+                }),
+                expect.any(Object)
+            );
         });
 
         it('batch-fetches AvatarFrame via $in (never findOne in loop) for listGachaItems & getGachaItems', async () => {

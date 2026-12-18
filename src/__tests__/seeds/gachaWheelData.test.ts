@@ -224,14 +224,32 @@ describe('Gacha 12-Tier 120-Item Wheel Seed Data', () => {
             expect(rewardFindSpy).toHaveBeenCalledWith();
             expect(upsertSpy).toHaveBeenCalledTimes(120);
 
-            const payloads = upsertSpy.mock.calls.map(
-                (call) => (call[1] as { $set: Record<string, unknown> }).$set
+            const updateQueries = upsertSpy.mock.calls.map(
+                (call) => call[1] as { $set: Record<string, unknown>; $unset?: Record<string, unknown> }
             );
+            const payloads = updateQueries.map((q) => q.$set);
             const keyItems = payloads.filter((p) => p.isTierKey === true);
             expect(keyItems).toHaveLength(11);
 
-            const frameLinkedItems = payloads.filter((p) => typeof p.rewardFrameId === 'string' && p.rewardFrameId.length > 0);
-            expect(frameLinkedItems).toHaveLength(4);
+            const frameLinkedQueries = updateQueries.filter(
+                (q) => typeof q.$set.rewardFrameId === 'string' && q.$set.rewardFrameId.length > 0
+            );
+            expect(frameLinkedQueries).toHaveLength(4);
+            expect(frameLinkedQueries.map((q) => [q.$set.tier, q.$set.rewardFrameId])).toEqual([
+                [3, 'frame_gacha_3_spark'],
+                [6, 'frame_gacha_6_twin'],
+                [9, 'frame_gacha_9_astral'],
+                [12, 'frame_gacha_12_apex'],
+            ]);
+            for (const q of frameLinkedQueries) {
+                expect(q.$unset?.rewardFrameId).toBeUndefined();
+            }
+
+            const nonFrameQueries = updateQueries.filter((q) => q.$set.rewardFrameId === undefined);
+            expect(nonFrameQueries).toHaveLength(116);
+            for (const q of nonFrameQueries) {
+                expect(q.$unset?.rewardFrameId).toBe(1);
+            }
 
             const resolvedRewardCount = payloads.filter((p) => p.type === 'item' && p.rewardId).length;
             expect(resolvedRewardCount).toBe(5);

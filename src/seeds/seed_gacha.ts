@@ -115,7 +115,6 @@ export async function seedGachaWheel(): Promise<number> {
             probability: spec.probability,
             tier: spec.tier,
             isTierKey: Boolean(spec.isTierKey),
-            rewardFrameId: spec.rewardFrameId ?? null,
             isActive: true,
             createdBy: adminUser._id,
         };
@@ -135,6 +134,9 @@ export async function seedGachaWheel(): Promise<number> {
 
         if (imageUrl) setFields.imageUrl = imageUrl;
         else unsetFields.imageUrl = 1;
+
+        if (spec.rewardFrameId) setFields.rewardFrameId = spec.rewardFrameId;
+        else unsetFields.rewardFrameId = 1;
 
         const updateQuery: Record<string, unknown> = { $set: setFields };
         if (Object.keys(unsetFields).length > 0) {
