@@ -15,6 +15,7 @@ interface AggregatedLeaderboardDoc {
         username?: string;
         avatar?: string;
         avatarUrl?: string;
+        avatarFrame?: string | null;
     };
 }
 
@@ -93,6 +94,7 @@ export async function getQuizLeaderboard(
                 'userDoc.username': 1,
                 'userDoc.avatar': 1,
                 'userDoc.avatarUrl': 1,
+                'userDoc.avatarFrame': 1,
             },
         },
     ])) as AggregatedLeaderboardDoc[];
@@ -115,6 +117,7 @@ export async function getQuizLeaderboard(
             userId: userIdStr,
             username: doc.userDoc?.username || 'Người chơi',
             avatarUrl: doc.userDoc?.avatarUrl || doc.userDoc?.avatar,
+            avatarFrame: doc.userDoc?.avatarFrame ?? null,
             totalScore: doc.totalScore,
             attemptsCount: doc.attemptsCount,
             bestStreak: doc.bestStreak,
@@ -175,12 +178,13 @@ export async function getQuizLeaderboard(
             ])) as Array<{ higherUsers: number }>;
 
             const higherUsersCount = higherAgg.length > 0 ? higherAgg[0].higherUsers : 0;
-            const userDoc = await User.findById(currentUserId).select('username avatar');
+            const userDoc = await User.findById(currentUserId).select('username avatar avatarFrame');
 
             currentUser = {
                 userId: currentUserId,
                 username: userDoc?.username || 'Bạn',
                 avatarUrl: userDoc?.avatar,
+                avatarFrame: userDoc?.avatarFrame ?? null,
                 totalScore: userStats.totalScore,
                 attemptsCount: userStats.attemptsCount,
                 bestStreak: userStats.bestStreak,

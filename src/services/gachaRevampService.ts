@@ -251,6 +251,7 @@ interface PopulatedUserDoc {
     username?: string;
     avatar?: string;
     avatarUrl?: string;
+    avatarFrame?: string | null;
 }
 
 /**
@@ -265,7 +266,7 @@ export async function getWeeklyLeaderboard(
     const entries = await GachaLeaderboard.find({ weekStart: targetWeekStart })
         .sort({ totalScore: -1, updatedAt: 1 })
         .limit(limit)
-        .populate<{ userId: PopulatedUserDoc }>('userId', 'username avatar avatarUrl');
+        .populate<{ userId: PopulatedUserDoc }>('userId', 'username avatar avatarUrl avatarFrame');
 
     return entries.map((entry, index) => {
         const user = entry.userId as unknown as PopulatedUserDoc;
@@ -273,6 +274,7 @@ export async function getWeeklyLeaderboard(
             userId: user?._id?.toString() ?? '',
             username: user?.username ?? 'Người chơi ẩn danh',
             avatarUrl: user?.avatarUrl || user?.avatar,
+            avatarFrame: user?.avatarFrame ?? null,
             totalScore: entry.totalScore,
             spinCount: entry.spinCount,
             bestRarity: entry.bestRarity as GachaItemRarity,
@@ -349,7 +351,7 @@ export async function getCurrentUserLeaderboardEntry(
     const entry = await GachaLeaderboard.findOne({
         userId: userObjectId,
         weekStart: targetWeekStart,
-    }).populate<{ userId: PopulatedUserDoc }>('userId', 'username avatar avatarUrl');
+    }).populate<{ userId: PopulatedUserDoc }>('userId', 'username avatar avatarUrl avatarFrame');
 
     if (!entry) {
         return {
@@ -374,6 +376,7 @@ export async function getCurrentUserLeaderboardEntry(
         userId: user?._id?.toString() || userId,
         username: user?.username || 'Bạn',
         avatarUrl: user?.avatarUrl || user?.avatar,
+        avatarFrame: user?.avatarFrame ?? null,
         totalScore: entry.totalScore,
         spinCount: entry.spinCount,
         bestRarity: entry.bestRarity as GachaItemRarity,
