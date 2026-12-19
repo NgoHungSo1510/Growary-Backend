@@ -26,6 +26,14 @@ export interface IWeeklyRewards {
     top3: IWeeklyRewardTier;
 }
 
+/** Snapshot of a Top 1–3 winner recorded when weekly rewards are distributed. */
+export interface IWeeklyWinnerSummary {
+    rank: 1 | 2 | 3;
+    userId: mongoose.Types.ObjectId;
+    username: string;
+    score: number;
+}
+
 export interface IGachaWeeklyEvent extends Document {
     _id: mongoose.Types.ObjectId;
     weekStart: string; // ISO date format "YYYY-MM-DD"
@@ -36,6 +44,7 @@ export interface IGachaWeeklyEvent extends Document {
     isActive: boolean;
     isDistributed?: boolean;
     distributedAt?: Date;
+    distributedWinners?: IWeeklyWinnerSummary[];
     createdAt: Date;
     updatedAt: Date;
 }
@@ -84,6 +93,16 @@ const WeeklyRewardsSchema = new Schema<IWeeklyRewards>(
     { _id: false }
 );
 
+export const WeeklyWinnerSummarySchema = new Schema<IWeeklyWinnerSummary>(
+    {
+        rank: { type: Number, enum: [1, 2, 3], required: true },
+        userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        username: { type: String, required: true, trim: true },
+        score: { type: Number, required: true, min: 0 },
+    },
+    { _id: false }
+);
+
 const GachaWeeklyEventSchema = new Schema<IGachaWeeklyEvent>(
     {
         weekStart: {
@@ -116,6 +135,10 @@ const GachaWeeklyEventSchema = new Schema<IGachaWeeklyEvent>(
         },
         distributedAt: {
             type: Date,
+        },
+        distributedWinners: {
+            type: [WeeklyWinnerSummarySchema],
+            default: [],
         },
     },
     { timestamps: true }

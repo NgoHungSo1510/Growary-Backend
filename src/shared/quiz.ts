@@ -1,5 +1,6 @@
 // Shared Quiz Types - Growary Monorepo
 import type { WeeklyRewardFrameDTO } from './avatarFrame';
+import type { WeeklyWinnerSummaryDTO } from './weeklyRewardPool';
 
 export type QuizDifficulty = 'easy' | 'medium' | 'hard';
 export type QuizEventStatus = 'upcoming' | 'active' | 'paused' | 'completed';
@@ -32,6 +33,21 @@ export interface QuizWeeklyRewardsDTO {
     top1: QuizWeeklyRewardTierDTO;
     top2: QuizWeeklyRewardTierDTO;
     top3: QuizWeeklyRewardTierDTO;
+}
+
+/** Single streak milestone coin bonus entry for quiz gameplay. */
+export interface QuizStreakMilestoneDTO {
+    streak: number;
+    bonusCoins: number;
+}
+
+/** Admin-configurable quiz streak milestones and perfect/speed bonus rewards. */
+export interface QuizStreakRewardConfigDTO {
+    enabled: boolean;
+    milestones: QuizStreakMilestoneDTO[];
+    perfectTickets: number;
+    perfectXpBonus: number;
+    speedBonusCoins: number;
 }
 
 export interface QuizWeeklyAutoConfigDTO {
@@ -85,6 +101,9 @@ export interface QuizEventDTO {
     isDistributed?: boolean;
     distributedAt?: string | null;
     pausedAt?: string | null;
+    topicIds?: string[];
+    topicNames?: string[];
+    distributedWinners?: WeeklyWinnerSummaryDTO[];
 }
 
 export interface QuizQuestionPublic {
@@ -121,6 +140,7 @@ export interface QuizStatusResponse {
     attemptsLeft: number;
     nextRechargeAt: string | null;
     inProgressAttempt: QuizSessionDTO | null;
+    streakRewardConfig?: QuizStreakRewardConfigDTO;
 }
 
 export interface QuizAnswerPayload {
@@ -205,6 +225,7 @@ export interface OfflineQuizPackResponse {
     questionTimeSec: number;
     bundles: OfflineQuizTopicBundle[];
     generatedAt: string;
+    streakRewardConfig?: QuizStreakRewardConfigDTO;
 }
 
 export interface OfflineQuizAttemptSyncPayload {

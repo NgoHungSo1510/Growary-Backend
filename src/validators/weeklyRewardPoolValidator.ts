@@ -71,3 +71,20 @@ export const previewWeeklyRewardPoolSchema = z.union([
     z.object({ config: updateWeeklyRewardPoolSchema }).strict(),
     z.object({}).strict(),
 ]);
+
+/**
+ * Zod validation schema for confirming a pending Quiz reward slot and creating the weekly contest.
+ */
+export const confirmPendingQuizSlotSchema = z.object({
+    slotId: z.string().trim().regex(objectIdRegex, 'slotId phải là MongoDB ObjectId hợp lệ').optional(),
+    title: z.string().trim().min(3, 'Tiêu đề từ 3-120 ký tự').max(120, 'Tiêu đề tối đa 120 ký tự').optional(),
+    description: z.string().max(500, 'Mô tả tối đa 500 ký tự').optional(),
+    questionsPerAttempt: z.number().int('questionsPerAttempt phải là số nguyên').min(1).max(20).optional(),
+    rewardPerCorrect: z.number().int('rewardPerCorrect phải là số nguyên').min(1).max(1000).optional(),
+    maxAttemptsPerUser: z.number().int('maxAttemptsPerUser phải là số nguyên').min(1).max(20).optional(),
+    attemptCooldownHours: z.number().min(0).max(168).optional(),
+    topicIds: z
+        .array(z.string().trim().regex(objectIdRegex, 'topicIds phải chứa MongoDB ObjectId hợp lệ'))
+        .max(20, 'Tối đa 20 chủ đề')
+        .optional(),
+});

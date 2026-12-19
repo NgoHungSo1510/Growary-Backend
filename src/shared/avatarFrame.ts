@@ -1,7 +1,7 @@
 // Shared Avatar Frame Types - Growary
 
 export type AvatarFrameRarity = 'common' | 'rare' | 'epic' | 'legend';
-export type AvatarFrameSourcePool = 'chest' | 'gacha' | 'event' | 'season_pass';
+export type AvatarFrameSourcePool = 'chest' | 'gacha' | 'event' | 'season_pass' | 'vip';
 export type AvatarFrameVisualMode = 'solid' | 'split' | 'themed' | 'animated';
 export type AvatarFrameAnimationType = 'none' | 'spin' | 'pulse' | 'shimmer';
 
