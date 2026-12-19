@@ -13,6 +13,10 @@ import {
     rerollNextWeekGachaRewards,
 } from '../../services/weeklyRewardScheduleService';
 import * as quizWeeklyService from '../../services/quizWeeklyService';
+import { getCurrentWeekRange, getOrCreateCurrentWeeklyEvent } from '../../services/gachaRevampService';
+import { GachaWeeklyEvent as DirectGachaWeeklyEvent } from '../../models/GachaWeeklyEvent';
+import { MysteryBox as DirectMysteryBox } from '../../models/MysteryBox';
+import { GachaItem as DirectGachaItem } from '../../models/GachaItem';
 import { distributeWeeklyGachaRewards } from '../../jobs/gachaWeeklyJob';
 import {
     AvatarFrame,
@@ -272,11 +276,33 @@ function wireStores(): void {
         gachaEventStore.find((d) => matchesQuery(d, filter)) ?? null
     );
     (GachaWeeklyEvent.findOneAndUpdate as jest.Mock).mockImplementation(
-        async (filter: Record<string, unknown>, update: Record<string, unknown>) => {
-            const doc = gachaEventStore.find((d) => matchesQuery(d, filter));
-            if (!doc) return null;
-            applyUpdate(doc, update);
-            return doc;
+        async (filter: Record<string, unknown>, update: Record<string, unknown>, options?: { upsert?: boolean }) => {
+            const existing = gachaEventStore.find((d) => matchesQuery(d, filter));
+            if (existing) {
+                if (update.$set || Object.keys(update).some((k) => !k.startsWith('$'))) {
+                    applyUpdate(existing, update);
+                }
+                return existing;
+            }
+            if (options?.upsert) {
+                const insertFields = (update.$setOnInsert as Record<string, unknown> | undefined) ?? {};
+                const doc = attachSave({
+                    _id: new mongoose.Types.ObjectId(),
+                    isActive: true,
+                    isDistributed: false,
+                    distributedWinners: [],
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                    ...filter,
+                    ...insertFields,
+                });
+                if (update.$set || Object.keys(update).some((k) => !k.startsWith('$'))) {
+                    applyUpdate(doc, update);
+                }
+                gachaEventStore.push(doc);
+                return doc;
+            }
+            return null;
         }
     );
     (GachaWeeklyEvent.updateOne as jest.Mock).mockImplementation(
@@ -790,5 +816,51 @@ describe('Weekly Reward Schedule, Rotation, Soft Frame Dedup & Gacha History (V3
             statusCode: 409,
             code: 'GACHA_WEEK_ALREADY_DISTRIBUTED',
         });
+    });
+
+    it('10. Cold-start concurrent getOrCreateCurrentWeeklyEvent() and checkWeeklyRewardRotation() upsert atomically without duplicating current week', async () => {
+        const now = new Date();
+        const { weekStart: currentWeekStart } = getCurrentWeekRange(now);
+        const { weekStart: nextWeekStart } = getNextWeekRange(now);
+
+        // Route direct model imports used by gachaRevampService to the same in-memory stores
+        const spyFindOne = jest
+            .spyOn(DirectGachaWeeklyEvent, 'findOne')
+            .mockImplementation(((filter: Record<string, unknown>) =>
+                (GachaWeeklyEvent.findOne as jest.Mock)(filter)) as unknown as typeof DirectGachaWeeklyEvent.findOne);
+        const spyFindOneAndUpdate = jest
+            .spyOn(DirectGachaWeeklyEvent, 'findOneAndUpdate')
+            .mockImplementation(((filter: Record<string, unknown>, update: Record<string, unknown>, opts?: { upsert?: boolean }) =>
+                (GachaWeeklyEvent.findOneAndUpdate as jest.Mock)(filter, update, opts)) as unknown as typeof DirectGachaWeeklyEvent.findOneAndUpdate);
+        const spyBoxFind = jest
+            .spyOn(DirectMysteryBox, 'find')
+            .mockImplementation(((filter: Record<string, unknown>) =>
+                (MysteryBox.find as jest.Mock)(filter)) as unknown as typeof DirectMysteryBox.find);
+        const spyItemFind = jest
+            .spyOn(DirectGachaItem, 'find')
+            .mockImplementation((() => (GachaItem.find as jest.Mock)()) as unknown as typeof DirectGachaItem.find);
+
+        try {
+            const [createdFromGacha, rotationRes] = await Promise.all([
+                getOrCreateCurrentWeeklyEvent(),
+                checkWeeklyRewardRotation(now),
+            ]);
+
+            expect(rotationRes.weekStart).toBe(currentWeekStart);
+            expect(createdFromGacha.weekStart).toBe(currentWeekStart);
+
+            const currentWeekDocs = gachaEventStore.filter((e) => e.weekStart === currentWeekStart);
+            const nextWeekDocs = gachaEventStore.filter((e) => e.weekStart === nextWeekStart);
+            expect(currentWeekDocs).toHaveLength(1);
+            expect(nextWeekDocs).toHaveLength(1);
+            expect(JSON.stringify(currentWeekDocs[0].weeklyRewards)).toBe(
+                JSON.stringify(createdFromGacha.weeklyRewards)
+            );
+        } finally {
+            spyFindOne.mockRestore();
+            spyFindOneAndUpdate.mockRestore();
+            spyBoxFind.mockRestore();
+            spyItemFind.mockRestore();
+        }
     });
 });

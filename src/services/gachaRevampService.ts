@@ -94,46 +94,56 @@ export function getPreviousWeekRange(referenceDate = new Date()): { weekStart: s
 }
 
 /**
- * Retrieves the current week's active gacha event or creates one idempotently.
+ * Retrieves the current week's active gacha event or creates one atomically via `$setOnInsert` upsert.
  */
 export async function getOrCreateCurrentWeeklyEvent(): Promise<IGachaWeeklyEvent> {
-    // Lazy settlement & Monday weekly reward rotation (non-blocking)
+    // Lazy settlement of previous un-distributed events (non-blocking)
     import('../jobs/gachaWeeklyJob')
         .then((m) => m.settlePendingWeeklyGachaEvents())
         .catch(() => undefined);
+
+    const { weekStart, weekEnd } = getCurrentWeekRange();
+    let event = await GachaWeeklyEvent.findOne({ weekStart, isActive: true });
+    if (event) {
+        if (!event.weeklyRewards) {
+            event.weeklyRewards = await generateWeeklyRewards();
+            await event.save();
+        }
+    } else {
+        const activeBoxes = await MysteryBox.find({ isActive: true }).limit(2);
+        const featuredBoxes = activeBoxes.map((box) => ({
+            boxId: box._id as mongoose.Types.ObjectId,
+            name: box.name,
+            rarity: box.rarity,
+        }));
+
+        let featuredItemIds: mongoose.Types.ObjectId[] = [];
+        try {
+            const activeItems = await GachaItem.find({ isActive: true }).limit(8);
+            featuredItemIds = activeItems.map((item) => item._id as mongoose.Types.ObjectId);
+        } catch {
+            featuredItemIds = [];
+        }
+
+        const weeklyRewards = await generateWeeklyRewards();
+        event = await GachaWeeklyEvent.findOneAndUpdate(
+            { weekStart },
+            {
+                $setOnInsert: {
+                    weekStart, weekEnd, featuredItems: featuredItemIds, featuredBoxes,
+                    weeklyRewards, isActive: true, isDistributed: false,
+                },
+            },
+            { upsert: true, new: true }
+        );
+    }
+
+    // Non-blocking Monday weekly reward rotation after current week is ensured
     import('./weeklyRewardScheduleService')
         .then((m) => m.checkWeeklyRewardRotation())
         .catch(() => undefined);
 
-    const { weekStart, weekEnd } = getCurrentWeekRange();
-    const existingEvent = await GachaWeeklyEvent.findOne({ weekStart, isActive: true });
-    if (existingEvent) {
-        if (!existingEvent.weeklyRewards) {
-            existingEvent.weeklyRewards = await generateWeeklyRewards();
-            await existingEvent.save();
-        }
-        return existingEvent;
-    }
-
-    const activeBoxes = await MysteryBox.find({ isActive: true }).limit(2);
-    const featuredBoxes = activeBoxes.map((box) => ({
-        boxId: box._id as mongoose.Types.ObjectId,
-        name: box.name,
-        rarity: box.rarity,
-    }));
-
-    let featuredItemIds: mongoose.Types.ObjectId[] = [];
-    try {
-        const activeItems = await GachaItem.find({ isActive: true }).limit(8);
-        featuredItemIds = activeItems.map((item) => item._id as mongoose.Types.ObjectId);
-    } catch {
-        featuredItemIds = [];
-    }
-
-    const weeklyRewards = await generateWeeklyRewards();
-    return GachaWeeklyEvent.create({
-        weekStart, weekEnd, featuredItems: featuredItemIds, featuredBoxes, weeklyRewards, isActive: true,
-    });
+    return event!;
 }
 
 /**

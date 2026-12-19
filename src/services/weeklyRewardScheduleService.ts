@@ -67,12 +67,19 @@ async function createGachaWeekDoc(range: { weekStart: string; weekEnd: string },
         Promise.resolve(MysteryBox.find({ isActive: true }).limit(2)).catch(() => []),
         Promise.resolve(GachaItem.find({ isActive: true }).limit(8)).catch(() => []),
     ]);
-    return GachaWeeklyEvent.create({
-        weekStart: range.weekStart, weekEnd: range.weekEnd,
-        featuredItems: activeItems.map((i) => i._id as Types.ObjectId),
-        featuredBoxes: activeBoxes.map((b) => ({ boxId: b._id as Types.ObjectId, name: b.name, rarity: b.rarity })),
-        weeklyRewards, isActive: true, isDistributed: false,
-    });
+    const doc = await GachaWeeklyEvent.findOneAndUpdate(
+        { weekStart: range.weekStart },
+        {
+            $setOnInsert: {
+                weekStart: range.weekStart, weekEnd: range.weekEnd,
+                featuredItems: activeItems.map((i) => i._id as Types.ObjectId),
+                featuredBoxes: activeBoxes.map((b) => ({ boxId: b._id as Types.ObjectId, name: b.name, rarity: b.rarity })),
+                weeklyRewards, isActive: true, isDistributed: false,
+            },
+        },
+        { upsert: true, new: true }
+    );
+    return doc!;
 }
 
 const releaseRotationLock = (): Promise<unknown> =>
@@ -190,7 +197,9 @@ async function resolveLegacyGachaWinners(events: ReadonlyArray<IGachaWeeklyEvent
     const result = new Map<string, WeeklyWinnerSummaryDTO[]>();
     if (legacyWeeks.length === 0) return result;
 
-    const lbRows = await GachaLeaderboard.find({ weekStart: { $in: legacyWeeks } }).sort({ totalScore: -1, updatedAt: 1 });
+    const lbRows = await GachaLeaderboard.find({ weekStart: { $in: legacyWeeks } })
+        .select('weekStart userId totalScore')
+        .sort({ totalScore: -1, updatedAt: 1 });
     const byWeek = new Map<string, typeof lbRows>();
     for (const row of lbRows) {
         const list = byWeek.get(row.weekStart) ?? [];
