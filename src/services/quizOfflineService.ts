@@ -57,7 +57,13 @@ export async function getOfflineQuizPackForUser(
         };
     }
 
-    const topics = await QuizTopic.find({ isActive: true }).limit(3);
+    const configuredTopicIds = activeEvent.topicIds?.length ? activeEvent.topicIds : null;
+    let topics = configuredTopicIds
+        ? await QuizTopic.find({ isActive: true, _id: { $in: configuredTopicIds } }).limit(3)
+        : [];
+    if (topics.length === 0) {
+        topics = await QuizTopic.find({ isActive: true }).limit(3);
+    }
     const bundles: OfflineQuizTopicBundle[] = [];
     const sampleSize = activeEvent.questionsPerAttempt || 5;
 

@@ -3,6 +3,7 @@ import { QuizDifficulty } from '@shared';
 import { AuthRequest } from '../middleware/auth';
 import * as quizAdminService from '../services/quizAdminService';
 import * as quizWeeklyService from '../services/quizWeeklyService';
+import * as quizRewardQueueService from '../services/quizRewardQueueService';
 
 /**
  * GET /admin/quiz/events
@@ -293,8 +294,9 @@ export const updateWeeklyConfig = async (
 };
 
 /**
- * POST /admin/quiz/events/create-weekly
- * Manually creates the current week's quiz contest with Top 1-2-3 rewards
+ * POST /admin/quiz/events/weekly (and /admin/quiz/events/create-weekly)
+ * Initiates fast weekly quiz creation: consumes oldest queued reward slot (201)
+ * or returns a pending_confirm preview slot when the queue is empty (202).
  */
 export const createWeeklyEvent = async (
     req: AuthRequest,
@@ -302,16 +304,27 @@ export const createWeeklyEvent = async (
     next: NextFunction
 ): Promise<void> => {
     try {
-        const event = await quizWeeklyService.createWeeklyQuizEventForCurrentWeek(
-            new Date(),
-            true,
-            req.body
-        );
-        res.status(201).json({ event });
+        const result = await quizRewardQueueService.initiateAdminWeeklyQuizCreation(req.body);
+        if (result.created) {
+            res.status(201).json({
+                message: 'Đã tạo cuộc thi Quiz tuần thành công.',
+                event: result.event,
+                ...(result.consumedSlotId ? { consumedSlotId: result.consumedSlotId } : {}),
+            });
+            return;
+        }
+        res.status(202).json({
+            requiresConfirmation: true,
+            message: result.message,
+            pendingSlot: result.pendingSlot,
+        });
     } catch (error) {
         next(error);
     }
 };
+
+/** Alias matching spec/brief naming for fast weekly quiz creation handler. */
+export const createWeeklyQuizEvent = createWeeklyEvent;
 
 /**
  * POST /admin/quiz/events/schedule-3-months

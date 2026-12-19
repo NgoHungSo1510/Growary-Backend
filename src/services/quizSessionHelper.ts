@@ -167,9 +167,16 @@ export async function pickTopicAndQuestionsForAttempt(
     const countMap = new Map<string, number>(counts.map((c) => [c._id.toString(), c.count]));
 
     const allTopics = await QuizTopic.find({ isActive: true });
-    const eligibleTopics = allTopics.filter(
+    const allEligibleTopics = allTopics.filter(
         (t) => (countMap.get(t._id.toString()) ?? 0) >= event.questionsPerAttempt
     );
+    const configuredIds = event.topicIds?.length
+        ? new Set(event.topicIds.map((id) => id.toString()))
+        : null;
+    const restrictedTopics = configuredIds
+        ? allEligibleTopics.filter((t) => configuredIds.has(t._id.toString()))
+        : [];
+    const eligibleTopics = restrictedTopics.length > 0 ? restrictedTopics : allEligibleTopics;
 
     if (eligibleTopics.length === 0) {
         throw new AppError(

@@ -7,8 +7,10 @@ import { upsertOrIncrementInventoryItem } from '../utils/inventoryUpsertHelper';
 import { notifyRewardReceived } from './rewardNotificationService';
 import { processLevelUp } from './levelService';
 import { mapGachaRarityToBoxRarity } from './gachaTierService';
-import { syncQuizEventStatuses } from './quizEventLifecycleService';
+import { syncQuizEventStatuses, serializeWeeklyRewards } from './quizEventLifecycleService';
 import { generateUnifiedWeeklyRewards, grantWeeklyTierFrameSuffix } from './weeklyRewardPoolService';
+import { rollQuizContestProfile } from './quizContestProfileService';
+import { claimOldestQueuedSlot, linkClaimedSlotToEvent, releaseClaimedSlot } from './quizRewardQueueService';
 import { QUIZ_WEEKLY_SCHEDULE_3_MONTHS } from '../seeds/data/quizWeeklySchedule3Months';
 
 const QUIZ_WEEKLY_CONFIG_KEY = 'quiz_weekly_auto_rotate';
@@ -23,7 +25,7 @@ const DEFAULT_WEEKLY_AUTO_CONFIG: QuizWeeklyAutoConfigDTO = {
 export interface QuizWeekRange { weekStart: string; weekEnd: string; startTime: Date; endTime: Date; }
 export interface CreateWeeklyQuizOptions {
     title?: string; description?: string; rewardPerCorrect?: number; maxAttemptsPerUser?: number;
-    attemptCooldownHours?: number; questionsPerAttempt?: number; weeklyRewards?: QuizWeeklyRewardsDTO;
+    attemptCooldownHours?: number; questionsPerAttempt?: number; topicIds?: string[]; weeklyRewards?: QuizWeeklyRewardsDTO;
 }
 export interface WeeklyQuizWinnerDTO { rank: number; userId: string; score: number; boxName: string; }
 export interface DistributeWeeklyQuizResult { eventId: string; distributedCount: number; winners: WeeklyQuizWinnerDTO[]; }
@@ -121,13 +123,35 @@ export async function generateQuizWeeklyRewards(): Promise<QuizWeeklyRewardsDTO>
 }
 
 /**
+ * Validates that the current VN week does not already have a weekly Quiz contest
+ * and that no other active Quiz contest is currently running.
+ * @param now - Reference timestamp
+ * @returns Computed QuizWeekRange when valid; throws HTTP 409 AppError otherwise
+ */
+export async function validateWeeklyQuizPreconditions(now: Date = new Date()): Promise<QuizWeekRange> {
+    const range = getQuizWeekRange(now);
+    const existingWeekly = await QuizEvent.findOne({ isWeekly: true, weekStart: range.weekStart });
+    if (existingWeekly) {
+        throw new AppError(409, 'Tuần hiện tại đã có cuộc thi Quiz tuần.', 'QUIZ_WEEKLY_ALREADY_EXISTS');
+    }
+    await syncQuizEventStatuses(now);
+    const activeConflict = await QuizEvent.findOne({ status: 'active' });
+    if (activeConflict) {
+        throw new AppError(409, 'Đang có cuộc thi Quiz khác đang hoạt động. Vui lòng tạm dừng hoặc kết thúc cuộc thi hiện tại trước khi tạo cuộc thi tuần.', 'QUIZ_ACTIVE_EVENT_CONFLICT');
+    }
+    return range;
+}
+
+/**
  * Safely creates a weekly QuizEvent for the current VN week.
  * Never creates or un-pauses if autoRotateWeekly=false (unless forceManual=true),
  * if any weekly event already exists for weekStart (including paused/completed),
  * or if another unexpired active contest is currently running.
+ * Consumes oldest queued QuizRewardQueue slot FIFO when `options.weeklyRewards` is omitted
+ * (rolling back the slot if creation fails), and rolls a diverse contest profile when topics exist.
  * @param now - Reference timestamp
  * @param forceManual - True when triggered explicitly by Admin
- * @param options - Optional custom fields and rewards from Admin
+ * @param options - Optional custom fields, topicIds, and rewards from Admin
  * @returns Newly created QuizEvent or null when skipped by guards
  */
 export async function createWeeklyQuizEventForCurrentWeek(
@@ -138,36 +162,46 @@ export async function createWeeklyQuizEventForCurrentWeek(
     const autoConfig = await getQuizWeeklyAutoConfig();
     if (!forceManual && !autoConfig.autoRotateWeekly) return null;
 
-    const { weekStart, weekEnd, startTime, endTime } = getQuizWeekRange(now);
-    const existingWeekly = await QuizEvent.findOne({ isWeekly: true, weekStart });
-    if (existingWeekly) {
-        if (forceManual) throw new AppError(409, 'Tuần hiện tại đã có cuộc thi Quiz tuần.', 'QUIZ_WEEKLY_ALREADY_EXISTS');
-        return null;
-    }
-
-    await syncQuizEventStatuses(now);
-    const activeConflict = await QuizEvent.findOne({ status: 'active' });
-    if (activeConflict) {
-        if (forceManual) {
-            throw new AppError(409, 'Đang có cuộc thi Quiz khác đang hoạt động. Vui lòng tạm dừng hoặc kết thúc cuộc thi hiện tại trước khi tạo cuộc thi tuần.', 'QUIZ_ACTIVE_EVENT_CONFLICT');
-        }
-        return null;
-    }
-
-    const weeklyRewards = options?.weeklyRewards ?? (await generateQuizWeeklyRewards());
+    let range: QuizWeekRange;
     try {
-        return await QuizEvent.create({
+        range = await validateWeeklyQuizPreconditions(now);
+    } catch (error) {
+        if (!forceManual && error instanceof AppError && error.statusCode === 409) return null;
+        throw error;
+    }
+
+    const { weekStart, weekEnd, startTime, endTime } = range;
+    const claimedSlot = options?.weeklyRewards ? null : await claimOldestQueuedSlot();
+    try {
+        const weeklyRewards = options?.weeklyRewards
+            ?? (claimedSlot ? serializeWeeklyRewards(claimedSlot.weeklyRewards) : await generateQuizWeeklyRewards());
+        const explicitTopicIds = options?.topicIds?.length ? options.topicIds : undefined;
+        const profile = await rollQuizContestProfile({
+            ...(options?.questionsPerAttempt !== undefined ? { questionsPerAttempt: options.questionsPerAttempt } : {}),
+            ...(options?.rewardPerCorrect !== undefined ? { rewardPerCorrect: options.rewardPerCorrect } : {}),
+            ...(explicitTopicIds ? { topicIds: explicitTopicIds } : {}),
+        });
+        const useRolledProfile = profile.topicIds.length > 0;
+        const topicObjectIds = useRolledProfile
+            ? profile.topicIds.filter((id) => mongoose.Types.ObjectId.isValid(id)).map((id) => new mongoose.Types.ObjectId(id))
+            : [];
+
+        const created = await QuizEvent.create({
             title: options?.title?.trim() || `Đấu Trường Tri Thức Tuần (${weekStart})`,
             description: options?.description ?? 'Cuộc thi Quiz hàng tuần — Đua Top 1–2–3 nhận Rương Thần Bí, Xu, EXP và Vé Gacha!',
             startTime, endTime, status: 'active',
             colorBg: '#4F46E5', colorIcon: '#FDE047', iconName: 'emoji-events',
-            rewardPerCorrect: options?.rewardPerCorrect ?? autoConfig.defaultRewardPerCorrect,
+            rewardPerCorrect: options?.rewardPerCorrect ?? (useRolledProfile ? profile.rewardPerCorrect : autoConfig.defaultRewardPerCorrect),
             maxAttemptsPerUser: options?.maxAttemptsPerUser ?? autoConfig.defaultAttemptsPerDay,
             attemptCooldownHours: options?.attemptCooldownHours ?? 24,
-            questionsPerAttempt: options?.questionsPerAttempt ?? autoConfig.defaultQuestionsPerAttempt,
+            questionsPerAttempt: options?.questionsPerAttempt ?? (useRolledProfile ? profile.questionsPerAttempt : autoConfig.defaultQuestionsPerAttempt),
+            ...(topicObjectIds.length > 0 ? { topicIds: topicObjectIds } : {}),
             isWeekly: true, weekStart, weekEnd, weeklyRewards, isDistributed: false, distributedAt: null,
         });
+        if (claimedSlot) await linkClaimedSlotToEvent(claimedSlot._id, created._id, created.title);
+        return created;
     } catch (error: unknown) {
+        if (claimedSlot) await releaseClaimedSlot(claimedSlot._id);
         if (isDuplicateKeyError(error)) {
             if (forceManual) throw new AppError(409, 'Tuần hiện tại đã có cuộc thi Quiz tuần.', 'QUIZ_WEEKLY_ALREADY_EXISTS');
             return null;
@@ -218,6 +252,7 @@ export async function distributeWeeklyQuizRewards(
     const userMap = new Map<string, IUser>(users.map((u) => [u._id.toString(), u]));
     const tierByRank: Record<number, AnyWeeklyRewardTier> = { 1: weeklyRewards.top1, 2: weeklyRewards.top2, 3: weeklyRewards.top3 };
     const winners: WeeklyQuizWinnerDTO[] = [];
+    const distributedWinners: Array<{ rank: 1 | 2 | 3; userId: mongoose.Types.ObjectId; username: string; score: number }> = [];
 
     for (let i = 0; i < topAgg.length; i++) {
         const entry = topAgg[i];
@@ -253,9 +288,19 @@ export async function distributeWeeklyQuizRewards(
                 relatedId: locked._id.toString(),
             });
             winners.push({ rank, userId: user._id.toString(), score: entry.totalScore, boxName });
+            distributedWinners.push({
+                rank: rank as 1 | 2 | 3,
+                userId: user._id as mongoose.Types.ObjectId,
+                username: user.username || 'Người chơi ẩn danh',
+                score: entry.totalScore,
+            });
         } catch (error) {
             console.error(`❌ [QuizWeeklyService] Lỗi trao thưởng Top ${rank} cho user ${entry._id.toString()}:`, error);
         }
+    }
+
+    if (distributedWinners.length > 0) {
+        await QuizEvent.findOneAndUpdate({ _id: locked._id }, { $set: { distributedWinners } }, { new: true });
     }
 
     return { eventId: locked._id.toString(), distributedCount: winners.length, winners };
@@ -319,23 +364,37 @@ export async function scheduleThreeMonthQuizSeries(
 
         const isCurrentWindow = startTime.getTime() <= now.getTime() && now.getTime() < endTime.getTime();
         const status = isCurrentWindow && !hasActiveEvent ? 'active' : 'upcoming';
-        const weeklyRewards = await generateQuizWeeklyRewards();
+        const claimedSlot = await claimOldestQueuedSlot();
         try {
+            const weeklyRewards = claimedSlot
+                ? serializeWeeklyRewards(claimedSlot.weeklyRewards)
+                : await generateQuizWeeklyRewards();
+            const profile = await rollQuizContestProfile({
+                ...(options?.questionsPerAttempt !== undefined ? { questionsPerAttempt: options.questionsPerAttempt } : {}),
+                ...(options?.rewardPerCorrect !== undefined ? { rewardPerCorrect: options.rewardPerCorrect } : {}),
+            });
+            const useRolledProfile = profile.topicIds.length > 0;
+            const topicObjectIds = useRolledProfile
+                ? profile.topicIds.filter((id) => mongoose.Types.ObjectId.isValid(id)).map((id) => new mongoose.Types.ObjectId(id))
+                : [];
             const created = await QuizEvent.create({
                 title: `${template.title} (${weekStart})`,
                 description: template.description,
                 startTime, endTime, status,
                 colorBg: template.colorBg, colorIcon: template.colorIcon, iconName: template.iconName,
-                rewardPerCorrect: options?.rewardPerCorrect ?? template.rewardPerCorrect ?? autoConfig.defaultRewardPerCorrect,
+                rewardPerCorrect: options?.rewardPerCorrect ?? (useRolledProfile ? profile.rewardPerCorrect : template.rewardPerCorrect ?? autoConfig.defaultRewardPerCorrect),
                 maxAttemptsPerUser: template.attemptsPerDay,
                 attemptCooldownHours: 24,
-                questionsPerAttempt: options?.questionsPerAttempt ?? template.questionsPerAttempt ?? autoConfig.defaultQuestionsPerAttempt,
+                questionsPerAttempt: options?.questionsPerAttempt ?? (useRolledProfile ? profile.questionsPerAttempt : template.questionsPerAttempt ?? autoConfig.defaultQuestionsPerAttempt),
+                ...(topicObjectIds.length > 0 ? { topicIds: topicObjectIds } : {}),
                 isWeekly: true, weekStart, weekEnd, weeklyRewards, isDistributed: false, distributedAt: null,
             });
+            if (claimedSlot) await linkClaimedSlotToEvent(claimedSlot._id, created._id, created.title);
             if (status === 'active') hasActiveEvent = true;
             createdWeeks.push(weekStart);
             events.push(created);
         } catch (error: unknown) {
+            if (claimedSlot) await releaseClaimedSlot(claimedSlot._id);
             if (isDuplicateKeyError(error)) {
                 skippedWeeks.push(weekStart);
                 continue;
