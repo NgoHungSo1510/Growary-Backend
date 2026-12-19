@@ -37,7 +37,7 @@ async function main(): Promise<void> {
             const boxReport = await seedMysteryBoxes();
             console.log(`✅ Mystery boxes: +${boxReport.boxesUpserted}`);
 
-            console.log('\n--- 3a. Seeding 66 Avatar Frames Catalog ---');
+            console.log('\n--- 3a. Seeding 78 Avatar Frames Catalog ---');
             const frameReport = await seedAvatarFrames();
             console.log(
                 `✅ Avatar frames: +${frameReport.totalUpserted} (linked boxes: ${frameReport.linkedBoxes})`

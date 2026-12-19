@@ -82,6 +82,7 @@ import { ALL_AVATAR_FRAMES } from '../../seeds/avatarFramesSeed';
 import { CHEST_AVATAR_FRAMES, type AvatarFrameSeedSpec } from '../../seeds/data/avatarFramesChest';
 import { GACHA_AVATAR_FRAMES } from '../../seeds/data/avatarFramesGacha';
 import { EVENT_AVATAR_FRAMES } from '../../seeds/data/avatarFramesEvent';
+import { VIP_AVATAR_FRAMES } from '../../seeds/data/avatarFramesVip';
 import { MYSTERY_BOXES_DATA } from '../../seeds/seedMysteryBoxes';
 import { GACHA_WHEEL_SPECS } from '../../seeds/seed_gacha';
 import {
@@ -258,12 +259,13 @@ describe('V3.3 Cross-Subsystem Regression Audit Suite (6 Pillars)', () => {
         (User.aggregate as jest.Mock).mockResolvedValue([]);
     });
 
-    it('1. Catalog 66+ Khung Avatar & Pool Isolation: 24 chest + 12 gacha + 30 event, all 4 rarities/pool, valid HEX/anim/naming, zero duplicates', () => {
+    it('1. Catalog 78 Khung Avatar & Pool Isolation: 24 chest + 12 gacha + 30 event + 12 vip, all 4 rarities/pool, valid HEX/anim/naming, zero duplicates', () => {
         expect(CHEST_AVATAR_FRAMES).toHaveLength(24);
         expect(GACHA_AVATAR_FRAMES).toHaveLength(12);
         expect(EVENT_AVATAR_FRAMES).toHaveLength(30);
-        expect(ALL_AVATAR_FRAMES).toHaveLength(66);
-        for (const pool of [CHEST_AVATAR_FRAMES, GACHA_AVATAR_FRAMES, EVENT_AVATAR_FRAMES]) {
+        expect(VIP_AVATAR_FRAMES).toHaveLength(12);
+        expect(ALL_AVATAR_FRAMES).toHaveLength(78);
+        for (const pool of [CHEST_AVATAR_FRAMES, GACHA_AVATAR_FRAMES, EVENT_AVATAR_FRAMES, VIP_AVATAR_FRAMES]) {
             expect(new Set(pool.map((f) => f.rarity))).toEqual(new Set(['common', 'rare', 'epic', 'legend']));
         }
         const hexRegex = /^#[0-9A-Fa-f]{6}$/;
@@ -275,8 +277,8 @@ describe('V3.3 Cross-Subsystem Regression Audit Suite (6 Pillars)', () => {
             for (const c of frame.colors) expect(c).toMatch(hexRegex);
             expect(frame.rarity === 'legend' ? ['spin', 'pulse', 'shimmer'] : ['none']).toContain(frame.animationType);
         }
-        expect(new Set(ALL_AVATAR_FRAMES.map((f) => f.frameId)).size).toBe(66);
-        expect(new Set(ALL_AVATAR_FRAMES.map((f) => f.name.trim().toLowerCase())).size).toBe(66);
+        expect(new Set(ALL_AVATAR_FRAMES.map((f) => f.frameId)).size).toBe(78);
+        expect(new Set(ALL_AVATAR_FRAMES.map((f) => f.name.trim().toLowerCase())).size).toBe(78);
         const chestBoxTypes = CHEST_AVATAR_FRAMES.map((f) => f.exclusiveBoxItemType);
         expect(new Set(chestBoxTypes).size).toBe(24);
         expect(new Set(chestBoxTypes)).toEqual(new Set(MYSTERY_BOXES_DATA.map((b) => b.itemType)));

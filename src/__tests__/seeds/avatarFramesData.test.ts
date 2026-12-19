@@ -4,6 +4,7 @@ import { MYSTERY_BOXES_DATA } from '../../seeds/seedMysteryBoxes';
 import { CHEST_AVATAR_FRAMES } from '../../seeds/data/avatarFramesChest';
 import { GACHA_AVATAR_FRAMES } from '../../seeds/data/avatarFramesGacha';
 import { EVENT_AVATAR_FRAMES } from '../../seeds/data/avatarFramesEvent';
+import { VIP_AVATAR_FRAMES } from '../../seeds/data/avatarFramesVip';
 import { ALL_AVATAR_FRAMES, seedAvatarFrames } from '../../seeds/avatarFramesSeed';
 import { AvatarFrame, MysteryBox } from '../../models';
 
@@ -19,17 +20,19 @@ jest.mock('../../models', () => ({
     },
 }));
 
-describe('Avatar Frames Catalog Seed Data (66 frames across 3 pools)', () => {
-    it('contains at least 66 frames split cleanly into 24 chest + 12 gacha + 30 event with zero overlap', () => {
+describe('Avatar Frames Catalog Seed Data (78 frames across 4 pools)', () => {
+    it('contains 78 frames split cleanly into 24 chest + 12 gacha + 30 event + 12 vip with zero overlap', () => {
         expect(CHEST_AVATAR_FRAMES).toHaveLength(24);
         expect(GACHA_AVATAR_FRAMES).toHaveLength(12);
         expect(EVENT_AVATAR_FRAMES).toHaveLength(30);
-        expect(ALL_AVATAR_FRAMES.length).toBeGreaterThanOrEqual(66);
-        expect(ALL_AVATAR_FRAMES).toHaveLength(66);
+        expect(VIP_AVATAR_FRAMES).toHaveLength(12);
+        expect(ALL_AVATAR_FRAMES.length).toBeGreaterThanOrEqual(78);
+        expect(ALL_AVATAR_FRAMES).toHaveLength(78);
 
         expect(CHEST_AVATAR_FRAMES.every((f) => f.sourcePool === 'chest')).toBe(true);
         expect(GACHA_AVATAR_FRAMES.every((f) => f.sourcePool === 'gacha')).toBe(true);
         expect(EVENT_AVATAR_FRAMES.every((f) => f.sourcePool === 'event')).toBe(true);
+        expect(VIP_AVATAR_FRAMES.every((f) => f.sourcePool === 'vip')).toBe(true);
 
         const frameIds = new Set(ALL_AVATAR_FRAMES.map((f) => f.frameId));
         expect(frameIds.size).toBe(ALL_AVATAR_FRAMES.length);
@@ -49,6 +52,7 @@ describe('Avatar Frames Catalog Seed Data (66 frames across 3 pools)', () => {
         expect(countByRarity(CHEST_AVATAR_FRAMES)).toEqual({ common: 5, rare: 6, epic: 9, legend: 4 });
         expect(countByRarity(GACHA_AVATAR_FRAMES)).toEqual({ common: 3, rare: 3, epic: 3, legend: 3 });
         expect(countByRarity(EVENT_AVATAR_FRAMES)).toEqual({ common: 8, rare: 8, epic: 8, legend: 6 });
+        expect(countByRarity(VIP_AVATAR_FRAMES)).toEqual({ common: 3, rare: 3, epic: 3, legend: 3 });
     });
 
     it('maps all 24 chest frames 1-to-1 to every MysteryBox itemType with exact rarity tiers', () => {
@@ -70,12 +74,12 @@ describe('Avatar Frames Catalog Seed Data (66 frames across 3 pools)', () => {
         for (const box of epicBoxes) expect(rarityOfBox.get(box)).toBe('epic');
         for (const box of legendBoxes) expect(rarityOfBox.get(box)).toBe('legend');
 
-        for (const nonChest of [...GACHA_AVATAR_FRAMES, ...EVENT_AVATAR_FRAMES]) {
+        for (const nonChest of [...GACHA_AVATAR_FRAMES, ...EVENT_AVATAR_FRAMES, ...VIP_AVATAR_FRAMES]) {
             expect(nonChest.exclusiveBoxItemType).toBeUndefined();
         }
     });
 
-    it('enforces visual mode, colors, animationType, naming rules, and Zod createAvatarFrameSchema for all 66 frames', () => {
+    it('enforces visual mode, colors, animationType, naming rules, and Zod createAvatarFrameSchema for all 78 frames', () => {
         const hexRegex = /^#[0-9A-Fa-f]{6}$/;
 
         for (const frame of ALL_AVATAR_FRAMES) {
@@ -149,9 +153,9 @@ describe('seedAvatarFrames() sparse exclusiveBoxId handling', () => {
 
         const report = await seedAvatarFrames();
 
-        expect(report.totalUpserted).toBe(66);
+        expect(report.totalUpserted).toBe(78);
         expect(report.linkedBoxes).toBe(2);
-        expect(AvatarFrame.findOneAndUpdate).toHaveBeenCalledTimes(66);
+        expect(AvatarFrame.findOneAndUpdate).toHaveBeenCalledTimes(78);
 
         const calls = (AvatarFrame.findOneAndUpdate as jest.Mock).mock.calls;
         for (const [, updateDoc] of calls) {
