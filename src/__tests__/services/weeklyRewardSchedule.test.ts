@@ -241,15 +241,19 @@ function seedDefaultFixtures(): void {
         makeEventFrame('frame_ev_l1', 'legend'),
         makeEventFrame('frame_ev_l2', 'legend'),
         makeEventFrame('frame_ev_l3', 'legend'),
+        makeEventFrame('frame_ev_l4', 'legend'),
         makeEventFrame('frame_ev_e1', 'epic'),
         makeEventFrame('frame_ev_e2', 'epic'),
         makeEventFrame('frame_ev_e3', 'epic'),
+        makeEventFrame('frame_ev_e4', 'epic'),
         makeEventFrame('frame_ev_r1', 'rare'),
         makeEventFrame('frame_ev_r2', 'rare'),
         makeEventFrame('frame_ev_r3', 'rare'),
+        makeEventFrame('frame_ev_r4', 'rare'),
         makeEventFrame('frame_ev_c1', 'common'),
         makeEventFrame('frame_ev_c2', 'common'),
         makeEventFrame('frame_ev_c3', 'common'),
+        makeEventFrame('frame_ev_c4', 'common'),
         makeEventFrame('frame_vip_0', 'legend', 'vip')
     );
 }
