@@ -13,6 +13,7 @@ import { scoreAnswer, summarizeAttempt, ScoredAnswer } from '../utils/quizScorin
 import { processLevelUp } from './levelService';
 import * as seasonPassHooks from './seasonPassHooks';
 import { getActiveQuizEvent, toQuizEventDTO } from './quizEventLifecycleService';
+import { getQuizStreakRewardConfig } from './quizStreakConfigService';
 
 export interface QuizCompleteResult {
     attemptId: string;
@@ -78,7 +79,10 @@ export async function getOfflineQuizPackForUser(
     _userId: string,
     now: Date = new Date()
 ): Promise<OfflineQuizPackResponse> {
-    const activeEvent = await getActiveQuizEvent(now);
+    const [activeEvent, streakRewardConfig] = await Promise.all([
+        getActiveQuizEvent(now),
+        getQuizStreakRewardConfig(),
+    ]);
 
     if (!activeEvent) {
         return {
@@ -87,6 +91,7 @@ export async function getOfflineQuizPackForUser(
             questionTimeSec: QUIZ_QUESTION_TIME_SEC,
             bundles: [],
             generatedAt: now.toISOString(),
+            streakRewardConfig,
         };
     }
 
@@ -132,6 +137,7 @@ export async function getOfflineQuizPackForUser(
         questionTimeSec: QUIZ_QUESTION_TIME_SEC,
         bundles,
         generatedAt: now.toISOString(),
+        streakRewardConfig,
     };
 }
 
@@ -149,8 +155,11 @@ export async function settleOfflineQuizAttempt(
     payload: OfflineQuizAttemptSyncPayload,
     now: Date = new Date()
 ): Promise<QuizCompleteResult> {
-    const user = await User.findById(userId);
-    const event = await QuizEvent.findById(payload.eventId);
+    const [user, event, streakConfig] = await Promise.all([
+        User.findById(userId),
+        QuizEvent.findById(payload.eventId),
+        getQuizStreakRewardConfig(),
+    ]);
     const rewardPerCorrect = event?.rewardPerCorrect ?? 50;
 
     const questionIds = payload.answers.map((a) => a.questionId);
@@ -181,6 +190,7 @@ export async function settleOfflineQuizAttempt(
             previousStreak: currentStreak,
             rewardPerCorrect,
             speedBonusAllowed: true,
+            streakConfig,
         });
         currentStreak = scored.streakCount;
         if (currentStreak > maxStreak) {
@@ -211,6 +221,7 @@ export async function settleOfflineQuizAttempt(
         questionsPerAttempt: event?.questionsPerAttempt ?? payload.answers.length,
         maxStreak,
         endReason: 'finished',
+        streakConfig,
     });
 
     const existingAttemptsCount = await QuizAttempt.countDocuments({

@@ -4,6 +4,7 @@ import { AuthRequest } from '../middleware/auth';
 import * as quizAdminService from '../services/quizAdminService';
 import * as quizWeeklyService from '../services/quizWeeklyService';
 import * as quizRewardQueueService from '../services/quizRewardQueueService';
+import * as quizStreakConfigService from '../services/quizStreakConfigService';
 
 /**
  * GET /admin/quiz/events
@@ -355,6 +356,40 @@ export const distributeWeeklyRewards = async (
     try {
         const outcome = await quizAdminService.distributeQuizEventRewards(req.params.id);
         res.json(outcome);
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * GET /admin/quiz/streak-config
+ * Reads the quiz streak milestones and perfect/speed bonus configuration
+ */
+export const getStreakConfig = async (
+    _req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const config = await quizStreakConfigService.getQuizStreakRewardConfig();
+        res.json({ config });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * PUT /admin/quiz/streak-config
+ * Updates the quiz streak milestones and perfect/speed bonus configuration
+ */
+export const updateStreakConfig = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const config = await quizStreakConfigService.updateQuizStreakRewardConfig(req.body);
+        res.json({ message: 'Đã lưu cấu hình thưởng streak & hoàn hảo Quiz.', config });
     } catch (error) {
         next(error);
     }

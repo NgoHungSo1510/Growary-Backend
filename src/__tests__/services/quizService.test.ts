@@ -628,7 +628,7 @@ describe('Quiz Service - Player Workflow', () => {
             expect(result.speedBonusCoins).toBe(20);
             expect(result.streakBonusCoins).toBe(5);
             expect(result.coinsEarned).toBe(125);
-            expect(result.xpEarned).toBe(40); // 2 * 10 + 20 (perfect)
+            expect(result.xpEarned).toBe(120); // 2 * 10 + 100 (default streakConfig.perfectXpBonus)
             expect(result.perfectBonus).toEqual({
                 tickets: 1,
                 message: 'HOÀN HẢO! Nhận thêm 1 Vé Gacha!',

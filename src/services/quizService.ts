@@ -30,6 +30,7 @@ import {
     createAttemptSessionWithRaceGuard,
 } from './quizSessionHelper';
 import { getActiveQuizEvent, toQuizEventDTO } from './quizEventLifecycleService';
+import { getQuizStreakRewardConfig } from './quizStreakConfigService';
 
 export { getActiveQuizEvent } from './quizEventLifecycleService';
 export { getUserQuizHistory } from './quizHistoryService';
@@ -45,7 +46,10 @@ export async function getUserQuizStatus(
     userId: string,
     now: Date = new Date()
 ): Promise<QuizStatusResponse> {
-    const event = await getActiveQuizEvent(now);
+    const [event, streakRewardConfig] = await Promise.all([
+        getActiveQuizEvent(now),
+        getQuizStreakRewardConfig(),
+    ]);
     if (!event) {
         return {
             hasActiveEvent: false,
@@ -53,6 +57,7 @@ export async function getUserQuizStatus(
             attemptsLeft: 0,
             nextRechargeAt: null,
             inProgressAttempt: null,
+            streakRewardConfig,
         };
     }
 
@@ -77,6 +82,7 @@ export async function getUserQuizStatus(
         attemptsLeft,
         nextRechargeAt,
         inProgressAttempt: inProgressDTO,
+        streakRewardConfig,
     };
 }
 
@@ -199,13 +205,17 @@ export async function submitQuestionAnswer(
     const isCorrect = !isTimeout && selectedIndex === question.correctIndex;
     const speedBonusAllowed = idx !== attempt.speedBonusDisabledIndex;
 
-    const event = await QuizEvent.findById(attempt.quizEvent);
+    const [event, streakConfig] = await Promise.all([
+        QuizEvent.findById(attempt.quizEvent),
+        getQuizStreakRewardConfig(),
+    ]);
     const scored = scoreAnswer({
         isCorrect,
         effectiveTimeSec,
         previousStreak: attempt.currentStreak,
         rewardPerCorrect: event?.rewardPerCorrect ?? 50,
         speedBonusAllowed,
+        streakConfig,
     });
 
     const updated = await QuizAttempt.findOneAndUpdate(
@@ -300,12 +310,14 @@ export async function finalizeQuizAttempt(
         isSpeedAnswer: a.isSpeedAnswer ?? false,
     }));
 
+    const streakConfig = await getQuizStreakRewardConfig();
     const summary = summarizeAttempt({
         answers: scoredAnswers,
         rewardPerCorrect,
         questionsPerAttempt,
         maxStreak: attempt.maxStreak,
         endReason,
+        streakConfig,
     });
 
     const updated = await QuizAttempt.findOneAndUpdate(

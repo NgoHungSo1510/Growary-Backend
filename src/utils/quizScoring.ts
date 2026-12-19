@@ -1,4 +1,4 @@
-import { QuizAttemptEndReason } from '@shared';
+import { QuizAttemptEndReason, QuizStreakRewardConfigDTO } from '@shared';
 import {
     QUIZ_QUESTION_TIME_SEC,
     QUIZ_SPEED_THRESHOLD_SEC,
@@ -57,8 +57,10 @@ export function getStreakMultiplier(streak: number): number {
 
 /**
  * Evaluates a single answer: updates streak and computes streak and speed bonuses.
+ * Uses Admin-configured flat streak milestones and speed bonus when `streakConfig` is provided,
+ * falling back to legacy multiplier constants when omitted.
  *
- * @param p - Answer correctness, effective time, previous streak, base reward, and speed bonus flag
+ * @param p - Answer correctness, effective time, previous streak, base reward, speed flag, and optional streakConfig
  * @returns Updated streak, streak bonus coins, speed bonus coins, and speed answer flag
  */
 export function scoreAnswer(p: {
@@ -67,6 +69,7 @@ export function scoreAnswer(p: {
     previousStreak: number;
     rewardPerCorrect: number;
     speedBonusAllowed: boolean;
+    streakConfig?: QuizStreakRewardConfigDTO;
 }): {
     streakCount: number;
     streakBonusCoins: number;
@@ -83,12 +86,21 @@ export function scoreAnswer(p: {
     }
 
     const streakCount = p.previousStreak + 1;
-    const streakMultiplier = getStreakMultiplier(streakCount);
-    const streakBonusCoins = Math.floor(p.rewardPerCorrect * streakMultiplier);
+    let streakBonusCoins = 0;
+    if (p.streakConfig) {
+        if (p.streakConfig.enabled) {
+            const milestone = p.streakConfig.milestones.find((m) => m.streak === streakCount);
+            streakBonusCoins = milestone ? milestone.bonusCoins : 0;
+        }
+    } else {
+        const streakMultiplier = getStreakMultiplier(streakCount);
+        streakBonusCoins = Math.floor(p.rewardPerCorrect * streakMultiplier);
+    }
 
     const isSpeedAnswer =
         p.speedBonusAllowed && p.effectiveTimeSec <= QUIZ_SPEED_THRESHOLD_SEC;
-    const speedBonusCoins = isSpeedAnswer ? QUIZ_SPEED_BONUS_COINS : 0;
+    const speedCoins = p.streakConfig ? p.streakConfig.speedBonusCoins : QUIZ_SPEED_BONUS_COINS;
+    const speedBonusCoins = isSpeedAnswer ? speedCoins : 0;
 
     return {
         streakCount,
@@ -108,8 +120,10 @@ export interface ScoredAnswer {
 
 /**
  * Summarizes an entire attempt into final rewards, XP, tickets, and leaderboard score.
+ * Uses Admin-configured perfect ticket and XP bonuses when `streakConfig` is provided,
+ * preserving legacy constants when omitted.
  *
- * @param p - Scored answers, reward settings, attempt max streak, and termination reason
+ * @param p - Scored answers, reward settings, attempt max streak, termination reason, and optional streakConfig
  * @returns Full breakdown of coins, XP, perfect bonuses, and overall attempt score
  */
 export function summarizeAttempt(p: {
@@ -118,6 +132,7 @@ export function summarizeAttempt(p: {
     questionsPerAttempt: number;
     maxStreak: number;
     endReason: QuizAttemptEndReason;
+    streakConfig?: QuizStreakRewardConfigDTO;
 }): {
     totalCorrect: number;
     totalQuestions: number;
@@ -160,8 +175,8 @@ export function summarizeAttempt(p: {
     let ticketsEarned = 0;
 
     if (isPerfect) {
-        xpEarned += QUIZ_PERFECT_XP_BONUS;
-        ticketsEarned += QUIZ_PERFECT_TICKETS;
+        xpEarned += p.streakConfig ? p.streakConfig.perfectXpBonus : QUIZ_PERFECT_XP_BONUS;
+        ticketsEarned += p.streakConfig ? p.streakConfig.perfectTickets : QUIZ_PERFECT_TICKETS;
     }
 
     const score = computeLeaderboardScore(totalCorrect, speedAnswerCount, p.maxStreak);
