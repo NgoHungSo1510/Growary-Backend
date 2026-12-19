@@ -67,6 +67,65 @@ describe('Quiz Service - Player Workflow', () => {
         jest.clearAllMocks();
     });
 
+    describe('getUserQuizStatus', () => {
+        it('hydrates topicNames in event.topicIds order when event specifies topicIds', async () => {
+            const topicObjId = new mongoose.Types.ObjectId(topicId);
+            const topicObjId2 = new mongoose.Types.ObjectId();
+            (QuizEvent.findOne as jest.Mock).mockResolvedValue({
+                ...mockEvent,
+                description: 'Mô tả sự kiện',
+                colorBg: '#3B82F6',
+                colorIcon: '#FFFFFF',
+                iconName: 'school',
+                topicIds: [topicObjId, topicObjId2],
+            });
+            (QuizAttempt.findOne as jest.Mock).mockReturnValue({
+                populate: jest.fn().mockResolvedValue(null),
+            });
+            (QuizAttempt.find as jest.Mock).mockReturnValue({
+                sort: jest.fn().mockResolvedValue([]),
+            });
+            const selectMock = jest.fn().mockResolvedValue([
+                { _id: topicObjId2, name: 'Địa Lý Việt Nam' },
+                { _id: topicObjId, name: 'Lịch Sử Việt Nam' },
+            ]);
+            (QuizTopic.find as jest.Mock).mockReturnValue({ select: selectMock });
+
+            const status = await getUserQuizStatus(userId, fixedNow);
+
+            expect(QuizTopic.find).toHaveBeenCalledWith({
+                _id: { $in: [topicObjId, topicObjId2] },
+            });
+            expect(selectMock).toHaveBeenCalledWith('name');
+            expect(status.hasActiveEvent).toBe(true);
+            expect(status.event?.topicIds).toEqual([topicObjId.toString(), topicObjId2.toString()]);
+            expect(status.event?.topicNames).toEqual(['Lịch Sử Việt Nam', 'Địa Lý Việt Nam']);
+        });
+
+        it('skips QuizTopic lookup and omits topicNames when event has no topicIds', async () => {
+            (QuizEvent.findOne as jest.Mock).mockResolvedValue({
+                ...mockEvent,
+                description: 'Mô tả sự kiện',
+                colorBg: '#3B82F6',
+                colorIcon: '#FFFFFF',
+                iconName: 'school',
+            });
+            (QuizAttempt.findOne as jest.Mock).mockReturnValue({
+                populate: jest.fn().mockResolvedValue(null),
+            });
+            (QuizAttempt.find as jest.Mock).mockReturnValue({
+                sort: jest.fn().mockResolvedValue([]),
+            });
+
+            const status = await getUserQuizStatus(userId, fixedNow);
+
+            expect(QuizTopic.find).not.toHaveBeenCalled();
+            expect(status.hasActiveEvent).toBe(true);
+            expect(status.event?.topicIds).toBeUndefined();
+            expect(status.event?.topicNames).toBeUndefined();
+        });
+    });
+
     describe('startOrResumeQuizAttempt', () => {
         it('throws QUIZ_NOT_ENOUGH_QUESTIONS when no active topic has enough questions', async () => {
             (QuizEvent.findOne as jest.Mock).mockResolvedValue(mockEvent);

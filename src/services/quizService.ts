@@ -8,6 +8,7 @@ import {
 } from '@shared';
 import {
     QuizEvent,
+    QuizTopic,
     QuizQuestion,
     QuizAttempt,
 } from '../models';
@@ -73,12 +74,23 @@ export async function getUserQuizStatus(
         inProgress = null;
     }
 
-    const { attemptsLeft, nextRechargeAt } = await computeAttemptAllowance(userId, event, now);
-    const inProgressDTO = inProgress ? await buildSessionDTO(inProgress, event, true) : null;
+    const [{ attemptsLeft, nextRechargeAt }, inProgressDTO, topicDocs] = await Promise.all([
+        computeAttemptAllowance(userId, event, now),
+        inProgress ? buildSessionDTO(inProgress, event, true) : Promise.resolve(null),
+        event.topicIds && event.topicIds.length > 0
+            ? QuizTopic.find({ _id: { $in: event.topicIds } }).select('name')
+            : Promise.resolve([]),
+    ]);
+    const topicNameById = new Map(topicDocs.map((t) => [t._id.toString(), t.name]));
+    const topicNames = event.topicIds?.length
+        ? event.topicIds
+              .map((id) => topicNameById.get(id.toString()))
+              .filter((name): name is string => Boolean(name))
+        : undefined;
 
     return {
         hasActiveEvent: true,
-        event: toQuizEventDTO(event),
+        event: toQuizEventDTO(event, topicNames),
         attemptsLeft,
         nextRechargeAt,
         inProgressAttempt: inProgressDTO,

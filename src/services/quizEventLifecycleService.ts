@@ -207,9 +207,10 @@ export async function setQuizEventStatus(
  * Maps a QuizEvent Mongoose document into a public QuizEventDTO.
  *
  * @param event - QuizEvent document
+ * @param topicNames - Optional hydrated topic names aligned with event.topicIds
  * @returns Serialized QuizEventDTO
  */
-export function toQuizEventDTO(event: IQuizEvent): QuizEventDTO {
+export function toQuizEventDTO(event: IQuizEvent, topicNames?: string[]): QuizEventDTO {
     return {
         _id: event._id.toString(),
         title: event.title,
@@ -232,7 +233,10 @@ export function toQuizEventDTO(event: IQuizEvent): QuizEventDTO {
         distributedAt: event.distributedAt ? event.distributedAt.toISOString() : null,
         pausedAt: event.pausedAt ? event.pausedAt.toISOString() : null,
         ...(event.topicIds && event.topicIds.length > 0
-            ? { topicIds: event.topicIds.map((id) => id.toString()) }
+            ? {
+                  topicIds: event.topicIds.map((id) => id.toString()),
+                  ...(topicNames && topicNames.length > 0 ? { topicNames } : {}),
+              }
             : {}),
         ...(event.distributedWinners && event.distributedWinners.length > 0
             ? {
