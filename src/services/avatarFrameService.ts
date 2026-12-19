@@ -202,16 +202,24 @@ export async function listFramesForUser(userId: string): Promise<{
     return { frames, unlockedFrameIds: unlockedIds, equippedFrameId: user.avatarFrame ?? null, duplicateConfig };
 }
 
-/** Pick an active `'event'`-pool frame with the fewest owners (0-owner first), excluding chest/gacha. @param preferredRarities - Eligible rarities @param excludeFrameIds - Frame IDs to skip @returns Chosen frame or null */
+/** Pick an active `'event'`-pool frame with the fewest owners (0-owner first), excluding chest/gacha/vip pools, with soft fallback if exclusions empty the pool. @param preferredRarities - Eligible rarities @param excludeFrameIds - Optional soft-excluded frame IDs @returns Chosen frame or null */
 export async function pickLeastOwnedEventFrame(
     preferredRarities?: AvatarFrameRarity[],
-    excludeFrameIds?: string[]
+    excludeFrameIds?: Iterable<string>
 ): Promise<AvatarFrameDTO | null> {
     if (!AvatarFrame || typeof AvatarFrame.find !== 'function') return null;
-    const query: Record<string, unknown> = { sourcePool: 'event', isActive: true };
-    if (preferredRarities && preferredRarities.length > 0) query.rarity = { $in: preferredRarities };
-    if (excludeFrameIds && excludeFrameIds.length > 0) query.frameId = { $nin: excludeFrameIds };
-    const candidates = await AvatarFrame.find(query);
+    const baseQuery: Record<string, unknown> = { sourcePool: 'event', isActive: true };
+    if (preferredRarities && preferredRarities.length > 0) baseQuery.rarity = { $in: preferredRarities };
+    const excludeList = excludeFrameIds
+        ? Array.from(new Set(Array.from(excludeFrameIds).map((id) => String(id).trim()).filter(Boolean)))
+        : [];
+
+    let candidates = await AvatarFrame.find(
+        excludeList.length > 0 ? { ...baseQuery, frameId: { $nin: excludeList } } : baseQuery
+    );
+    if ((!candidates || candidates.length === 0) && excludeList.length > 0) {
+        candidates = await AvatarFrame.find(baseQuery);
+    }
     if (!candidates || candidates.length === 0) return null;
 
     const { counts } = await getFrameOwnershipCounts();

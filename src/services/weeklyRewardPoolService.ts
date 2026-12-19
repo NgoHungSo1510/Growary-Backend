@@ -202,17 +202,29 @@ export function pickTwoLayerWeeklyChest(
     };
 }
 
+/** Options for unified weekly reward generation (frame soft-exclusion and optional PRNG). */
+export interface GenerateWeeklyRewardsOptions {
+    excludeFrameIds?: Iterable<string>;
+    rng?: () => number;
+}
+
 /**
  * Generates Top 1–2–3 weekly rewards from the shared two-layer pool for Gacha & Quiz events.
- * Batch-queries active MysteryBoxes once and tracks used event frame IDs across ranks 1 -> 2 -> 3.
+ * Batch-queries active MysteryBoxes once, soft-excludes reserved frame IDs, and deduplicates across ranks 1 -> 2 -> 3.
  * @param configOverride - Optional pool configuration override
- * @param rng - Optional deterministic PRNG
+ * @param optionsOrRng - Optional `{ excludeFrameIds, rng }` options object or deterministic PRNG function
  * @returns Rolled QuizWeeklyRewardsDTO
  */
 export async function generateUnifiedWeeklyRewards(
     configOverride?: WeeklyRewardPoolConfigDTO,
-    rng: () => number = Math.random
+    optionsOrRng?: GenerateWeeklyRewardsOptions | (() => number)
 ): Promise<QuizWeeklyRewardsDTO> {
+    const rng = typeof optionsOrRng === 'function' ? optionsOrRng : optionsOrRng?.rng ?? Math.random;
+    const externalExcludes = new Set<string>(
+        typeof optionsOrRng === 'object' && optionsOrRng?.excludeFrameIds
+            ? Array.from(optionsOrRng.excludeFrameIds).map((id) => String(id).trim()).filter(Boolean)
+            : []
+    );
     const config = configOverride ? normalizePoolConfig(configOverride) : await getWeeklyRewardPoolConfig();
     let activeBoxes: WeeklyPoolBoxCandidate[] = [];
     if (MysteryBox && typeof MysteryBox.find === 'function') {
@@ -230,7 +242,12 @@ export async function generateUnifiedWeeklyRewards(
         let frame: WeeklyRewardFrameDTO | null = null;
         if (tierCfg.frameDropChance > 0 && rng() * 100 <= tierCfg.frameDropChance) {
             try {
-                const picked = await pickLeastOwnedEventFrame(tierCfg.frameRarities, Array.from(usedFrameIds));
+                const combined = new Set<string>([...usedFrameIds, ...externalExcludes]);
+                let picked = await pickLeastOwnedEventFrame(tierCfg.frameRarities, combined);
+                if (picked && usedFrameIds.has(picked.frameId)) {
+                    picked = await pickLeastOwnedEventFrame(tierCfg.frameRarities, usedFrameIds);
+                    if (picked && usedFrameIds.has(picked.frameId)) picked = null;
+                }
                 if (picked) { usedFrameIds.add(picked.frameId); frame = toWeeklyFrameSnapshot(picked); }
             } catch {
                 frame = null;

@@ -97,18 +97,16 @@ export function getPreviousWeekRange(referenceDate = new Date()): { weekStart: s
  * Retrieves the current week's active gacha event or creates one idempotently.
  */
 export async function getOrCreateCurrentWeeklyEvent(): Promise<IGachaWeeklyEvent> {
-    // Lazy settlement of previous un-distributed events when server is accessed (R4)
+    // Lazy settlement & Monday weekly reward rotation (non-blocking)
     import('../jobs/gachaWeeklyJob')
         .then((m) => m.settlePendingWeeklyGachaEvents())
         .catch(() => undefined);
+    import('./weeklyRewardScheduleService')
+        .then((m) => m.checkWeeklyRewardRotation())
+        .catch(() => undefined);
 
     const { weekStart, weekEnd } = getCurrentWeekRange();
-
-    const existingEvent = await GachaWeeklyEvent.findOne({
-        weekStart,
-        isActive: true,
-    });
-
+    const existingEvent = await GachaWeeklyEvent.findOne({ weekStart, isActive: true });
     if (existingEvent) {
         if (!existingEvent.weeklyRewards) {
             existingEvent.weeklyRewards = await generateWeeklyRewards();
@@ -117,7 +115,6 @@ export async function getOrCreateCurrentWeeklyEvent(): Promise<IGachaWeeklyEvent
         return existingEvent;
     }
 
-    // Pick up to 2 active MysteryBoxes into weekly pool
     const activeBoxes = await MysteryBox.find({ isActive: true }).limit(2);
     const featuredBoxes = activeBoxes.map((box) => ({
         boxId: box._id as mongoose.Types.ObjectId,
@@ -125,7 +122,6 @@ export async function getOrCreateCurrentWeeklyEvent(): Promise<IGachaWeeklyEvent
         rarity: box.rarity,
     }));
 
-    // Pick top active GachaItems
     let featuredItemIds: mongoose.Types.ObjectId[] = [];
     try {
         const activeItems = await GachaItem.find({ isActive: true }).limit(8);
@@ -135,17 +131,9 @@ export async function getOrCreateCurrentWeeklyEvent(): Promise<IGachaWeeklyEvent
     }
 
     const weeklyRewards = await generateWeeklyRewards();
-
-    const newEvent = await GachaWeeklyEvent.create({
-        weekStart,
-        weekEnd,
-        featuredItems: featuredItemIds,
-        featuredBoxes,
-        weeklyRewards,
-        isActive: true,
+    return GachaWeeklyEvent.create({
+        weekStart, weekEnd, featuredItems: featuredItemIds, featuredBoxes, weeklyRewards, isActive: true,
     });
-
-    return newEvent;
 }
 
 /**
@@ -244,41 +232,21 @@ export async function getHallOfFame(): Promise<{
         .sort({ tierUps: -1 })
         .populate<{ userId: PopulatedUserDoc }>('userId', 'username avatar avatarUrl');
 
-    const lastWeekWinner: GachaLeaderboardEntry | undefined = winnerDoc
-        ? {
-              userId: (winnerDoc.userId as unknown as PopulatedUserDoc)?._id?.toString() ?? '',
-              username: (winnerDoc.userId as unknown as PopulatedUserDoc)?.username ?? 'Vô địch tuần',
-              avatarUrl:
-                  (winnerDoc.userId as unknown as PopulatedUserDoc)?.avatarUrl ||
-                  (winnerDoc.userId as unknown as PopulatedUserDoc)?.avatar,
-              totalScore: winnerDoc.totalScore,
-              spinCount: winnerDoc.spinCount,
-              bestRarity: winnerDoc.bestRarity as GachaItemRarity,
-              tierUps: winnerDoc.tierUps,
-              rank: 1,
-          }
-        : undefined;
-
-    const lastWeekTopTierUp: GachaLeaderboardEntry | undefined = topTierDoc
-        ? {
-              userId: (topTierDoc.userId as unknown as PopulatedUserDoc)?._id?.toString() ?? '',
-              username:
-                  (topTierDoc.userId as unknown as PopulatedUserDoc)?.username ?? 'Thợ săn cấp độ',
-              avatarUrl:
-                  (topTierDoc.userId as unknown as PopulatedUserDoc)?.avatarUrl ||
-                  (topTierDoc.userId as unknown as PopulatedUserDoc)?.avatar,
-              totalScore: topTierDoc.totalScore,
-              spinCount: topTierDoc.spinCount,
-              bestRarity: topTierDoc.bestRarity as GachaItemRarity,
-              tierUps: topTierDoc.tierUps,
-              rank: 1,
-          }
-        : undefined;
-
-    return {
-        lastWeekWinner,
-        lastWeekTopTierUp,
+    const mapHofEntry = (
+        doc: { userId: PopulatedUserDoc; totalScore: number; spinCount: number; bestRarity: string; tierUps: number } | null,
+        fallbackName: string
+    ): GachaLeaderboardEntry | undefined => {
+        if (!doc) return undefined;
+        const user = doc.userId;
+        return {
+            userId: user?._id?.toString() ?? '',
+            username: user?.username ?? fallbackName,
+            avatarUrl: user?.avatarUrl || user?.avatar,
+            totalScore: doc.totalScore, spinCount: doc.spinCount,
+            bestRarity: doc.bestRarity as GachaItemRarity, tierUps: doc.tierUps, rank: 1,
+        };
     };
+    return { lastWeekWinner: mapHofEntry(winnerDoc, 'Vô địch tuần'), lastWeekTopTierUp: mapHofEntry(topTierDoc, 'Thợ săn cấp độ') };
 }
 
 /**
@@ -291,40 +259,18 @@ export async function getCurrentUserLeaderboardEntry(
     const targetWeekStart = weekStart || getCurrentWeekRange().weekStart;
     const userObjectId = new Types.ObjectId(userId);
 
-    const entry = await GachaLeaderboard.findOne({
-        userId: userObjectId,
-        weekStart: targetWeekStart,
-    }).populate<{ userId: PopulatedUserDoc }>('userId', 'username avatar avatarUrl avatarFrame');
-
+    const entry = await GachaLeaderboard.findOne({ userId: userObjectId, weekStart: targetWeekStart })
+        .populate<{ userId: PopulatedUserDoc }>('userId', 'username avatar avatarUrl avatarFrame');
     if (!entry) {
-        return {
-            userId,
-            username: 'Bạn',
-            totalScore: 0,
-            spinCount: 0,
-            bestRarity: 'normal',
-            tierUps: 0,
-            rank: 0,
-        };
+        return { userId, username: 'Bạn', totalScore: 0, spinCount: 0, bestRarity: 'normal', tierUps: 0, rank: 0 };
     }
-
-    const rank =
-        (await GachaLeaderboard.countDocuments({
-            weekStart: targetWeekStart,
-            totalScore: { $gt: entry.totalScore },
-        })) + 1;
-
+    const rank = (await GachaLeaderboard.countDocuments({ weekStart: targetWeekStart, totalScore: { $gt: entry.totalScore } })) + 1;
     const user = entry.userId as unknown as PopulatedUserDoc;
     return {
-        userId: user?._id?.toString() || userId,
-        username: user?.username || 'Bạn',
-        avatarUrl: user?.avatarUrl || user?.avatar,
-        avatarFrame: user?.avatarFrame ?? null,
-        totalScore: entry.totalScore,
-        spinCount: entry.spinCount,
-        bestRarity: entry.bestRarity as GachaItemRarity,
-        tierUps: entry.tierUps,
-        rank,
+        userId: user?._id?.toString() || userId, username: user?.username || 'Bạn',
+        avatarUrl: user?.avatarUrl || user?.avatar, avatarFrame: user?.avatarFrame ?? null,
+        totalScore: entry.totalScore, spinCount: entry.spinCount,
+        bestRarity: entry.bestRarity as GachaItemRarity, tierUps: entry.tierUps, rank,
     };
 }
 
@@ -373,7 +319,7 @@ export async function getCommunityAchievements(limit = 10): Promise<CommunityAch
                 title: 'Vượt Tháp Thành Công',
                 description: `${user?.username || 'Người chơi'} vừa xuất sắc đột phá thêm ${tierUp.tierUps} tầng bộ sưu tập!`,
                 highlightText: `+${tierUp.tierUps} Tầng`,
-                createdAt: (tierUp as any).updatedAt ? new Date((tierUp as any).updatedAt).toISOString() : new Date().toISOString(),
+                createdAt: tierUp.updatedAt ? new Date(tierUp.updatedAt).toISOString() : new Date().toISOString(),
             });
         }
 
