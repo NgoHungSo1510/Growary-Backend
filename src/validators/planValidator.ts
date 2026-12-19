@@ -15,6 +15,7 @@ export const addTaskSchema = z.object({
 export const completeTaskSchema = z.object({
     isCompleted: z.boolean({ message: 'isCompleted is required' }),
     proofImageUrl: z.string().trim().optional(),
+    idempotencyKey: z.string().trim().min(1).max(120).optional(),
 });
 
 export const updateTaskSchema = z.object({

@@ -216,7 +216,7 @@ export const addTask = async (req: AuthRequest, res: Response): Promise<void> =>
 export const completeTask = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const { planId, taskIndex } = req.params;
-        const { isCompleted, proofImageUrl } = req.body;
+        const { isCompleted, proofImageUrl, idempotencyKey } = req.body;
         const idx = parseInt(taskIndex, 10);
 
         const result = await executeTaskCompletion({
@@ -225,7 +225,13 @@ export const completeTask = async (req: AuthRequest, res: Response): Promise<voi
             taskIndex: idx,
             isCompleted,
             proofImageUrl,
+            idempotencyKey,
         });
+
+        if (result.alreadyProcessed) {
+            res.json({ plan: result.plan, alreadyProcessed: true });
+            return;
+        }
 
         if (result.grantedRewards) {
             res.json({ plan: result.plan, grantedRewards: result.grantedRewards });
