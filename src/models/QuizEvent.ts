@@ -1,6 +1,7 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import type { QuizEventStatus } from '../shared/quiz';
 import { IWeeklyRewardFrame, WeeklyRewardFrameSchema } from './AvatarFrame';
+import type { IWeeklyWinnerSummary } from './GachaWeeklyEvent';
 
 export interface IQuizWeeklyRewardTier {
   box: {
@@ -38,15 +39,17 @@ export interface IQuizEvent extends Document {
   weekStart?: string;
   weekEnd?: string;
   weeklyRewards?: IQuizWeeklyRewards;
+  topicIds?: mongoose.Types.ObjectId[];
   isDistributed?: boolean;
   distributedAt?: Date | null;
+  distributedWinners?: IWeeklyWinnerSummary[];
   pausedAt?: Date | null;
   pausedBy?: mongoose.Types.ObjectId | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
-const QuizWeeklyRewardTierSchema = new Schema<IQuizWeeklyRewardTier>(
+export const QuizWeeklyRewardTierSchema = new Schema<IQuizWeeklyRewardTier>(
   {
     box: {
       boxId: { type: Schema.Types.ObjectId, ref: 'MysteryBox' },
@@ -62,11 +65,21 @@ const QuizWeeklyRewardTierSchema = new Schema<IQuizWeeklyRewardTier>(
   { _id: false }
 );
 
-const QuizWeeklyRewardsSchema = new Schema<IQuizWeeklyRewards>(
+export const QuizWeeklyRewardsSchema = new Schema<IQuizWeeklyRewards>(
   {
     top1: { type: QuizWeeklyRewardTierSchema, required: true },
     top2: { type: QuizWeeklyRewardTierSchema, required: true },
     top3: { type: QuizWeeklyRewardTierSchema, required: true },
+  },
+  { _id: false }
+);
+
+const QuizWeeklyWinnerSummarySchema = new Schema<IWeeklyWinnerSummary>(
+  {
+    rank:     { type: Number, enum: [1, 2, 3], required: true },
+    userId:   { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    username: { type: String, required: true, trim: true },
+    score:    { type: Number, required: true, min: 0 },
   },
   { _id: false }
 );
@@ -89,8 +102,10 @@ const QuizEventSchema = new Schema<IQuizEvent>(
     weekStart:            { type: String, trim: true },
     weekEnd:              { type: String, trim: true },
     weeklyRewards:        { type: QuizWeeklyRewardsSchema },
+    topicIds:             [{ type: Schema.Types.ObjectId, ref: 'QuizTopic' }],
     isDistributed:        { type: Boolean, default: false },
     distributedAt:        { type: Date, default: null },
+    distributedWinners:   { type: [QuizWeeklyWinnerSummarySchema], default: [] },
     pausedAt:             { type: Date, default: null },
     pausedBy:             { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },

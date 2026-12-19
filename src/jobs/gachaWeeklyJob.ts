@@ -5,6 +5,7 @@
  * Timezone: Asia/Ho_Chi_Minh (UTC+7)
  * Models affected: GachaWeeklyEvent, GachaLeaderboard, User, UserInventory, MysteryBox, Notification
  */
+import mongoose from 'mongoose';
 import cron from 'node-cron';
 import {
     GachaWeeklyEvent,
@@ -12,6 +13,7 @@ import {
     User,
     MysteryBox,
     IWeeklyRewardTier,
+    IWeeklyWinnerSummary,
 } from '../models';
 import { getCurrentWeekRange, generateWeeklyRewards } from '../services/gachaRevampService';
 import { mapGachaRarityToBoxRarity } from '../services/gachaTierService';
@@ -83,10 +85,11 @@ export async function distributeWeeklyGachaRewards(targetWeekStart?: string): Pr
         };
 
         const winners: DistributeResult['winners'] = [];
+        const persistedWinners: IWeeklyWinnerSummary[] = [];
 
         for (let i = 0; i < topEntries.length; i++) {
             const entry = topEntries[i];
-            const rank = i + 1;
+            const rank = (i + 1) as 1 | 2 | 3;
             const rewardTier = rewardTiers[rank];
 
             if (!rewardTier) continue;
@@ -145,16 +148,35 @@ export async function distributeWeeklyGachaRewards(targetWeekStart?: string): Pr
                     message: `Chúc mừng bạn đã đạt Top ${rank} tuần với ${entry.totalScore} điểm!\nPhần thưởng đã gửi vào Kho Đồ:\n+ ${rewardTier.box?.name || 'Rương Thưởng'}\n+ ${rewardTier.coins} Xu\n+ ${rewardTier.xp} EXP\n+ ${rewardTier.tickets} Vé Gacha!${frameLine}`,
                 });
 
+                const uidStr = user._id.toString();
                 winners.push({
                     rank,
-                    userId: user._id.toString(),
+                    userId: uidStr,
                     username: user.username,
                     score: entry.totalScore,
                     rewardBoxName: rewardTier.box?.name,
                 });
+                persistedWinners.push({
+                    rank,
+                    userId: mongoose.Types.ObjectId.isValid(uidStr)
+                        ? new mongoose.Types.ObjectId(uidStr)
+                        : entry.userId,
+                    username: user.username || 'Người chơi ẩn danh',
+                    score: entry.totalScore,
+                });
             } catch (winnerError) {
                 console.error(`❌ [GachaWeeklyJob] Lỗi trao thưởng Top ${rank} cho user ${String(entry.userId)}:`, winnerError);
             }
+        }
+
+        event.distributedWinners = persistedWinners;
+        if (typeof event.save === 'function') {
+            await event.save();
+        } else if (typeof GachaWeeklyEvent.updateOne === 'function') {
+            await GachaWeeklyEvent.updateOne(
+                { weekStart },
+                { $set: { distributedWinners: persistedWinners } }
+            );
         }
 
         return {
@@ -196,7 +218,9 @@ export async function settlePendingWeeklyGachaEvents(now: Date = new Date()): Pr
 }
 
 /**
- * Khởi động Cron Job định kỳ chạy vào 23:59:59 Chủ Nhật hàng tuần (giờ Việt Nam).
+ * Khởi động Cron Job định kỳ:
+ * - Chủ Nhật 23:59 VN: Trao giải Đua Top Gacha Tuần.
+ * - Thứ Hai 00:05 VN: Dự phòng tự động xoay vòng Kho Thưởng Tuần (Gacha preview tuần sau + Quiz queue top-up).
  */
 export function startGachaWeeklyCronJob(): void {
     cron.schedule(
@@ -213,5 +237,20 @@ export function startGachaWeeklyCronJob(): void {
             timezone: 'Asia/Ho_Chi_Minh',
         }
     );
-    console.log('📅 [Cron] Đã đăng ký Gacha Weekly Reward Distribution Cron (Chủ Nhật 23:59:59 VN)');
+    cron.schedule(
+        '5 0 * * 1',
+        async () => {
+            console.log('⏰ [Cron] Bắt đầu xoay vòng Kho Thưởng Tuần (Thứ Hai 00:05 VN)...');
+            try {
+                const { checkWeeklyRewardRotation } = await import('../services/weeklyRewardScheduleService');
+                await checkWeeklyRewardRotation();
+            } catch (err) {
+                console.error('❌ [Cron] Lỗi khi chạy checkWeeklyRewardRotation:', err);
+            }
+        },
+        {
+            timezone: 'Asia/Ho_Chi_Minh',
+        }
+    );
+    console.log('📅 [Cron] Đã đăng ký Gacha Weekly Distribution (CN 23:59 VN) & Reward Rotation (T2 00:05 VN)');
 }

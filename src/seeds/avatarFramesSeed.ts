@@ -4,13 +4,16 @@ import { AvatarFrame, MysteryBox } from '../models';
 import { CHEST_AVATAR_FRAMES, type AvatarFrameSeedSpec } from './data/avatarFramesChest';
 import { GACHA_AVATAR_FRAMES } from './data/avatarFramesGacha';
 import { EVENT_AVATAR_FRAMES } from './data/avatarFramesEvent';
+import { VIP_AVATAR_FRAMES } from './data/avatarFramesVip';
 
 dotenv.config();
 
+/** Full 78-frame AvatarFrame catalog across chest (24), gacha (12), event (30), and vip (12) pools. */
 export const ALL_AVATAR_FRAMES: AvatarFrameSeedSpec[] = [
     ...CHEST_AVATAR_FRAMES,
     ...GACHA_AVATAR_FRAMES,
     ...EVENT_AVATAR_FRAMES,
+    ...VIP_AVATAR_FRAMES,
 ];
 
 export interface AvatarFrameSeedReport {
@@ -19,7 +22,7 @@ export interface AvatarFrameSeedReport {
 }
 
 /**
- * Idempotently seeds the 66-frame AvatarFrame catalog across chest, gacha, and event pools.
+ * Idempotently seeds the 78-frame AvatarFrame catalog across chest, gacha, event, and vip pools.
  * Preserves the sparse unique index on exclusiveBoxId by using $unset when no box is linked.
  */
 export async function seedAvatarFrames(): Promise<AvatarFrameSeedReport> {

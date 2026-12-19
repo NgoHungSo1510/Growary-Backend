@@ -60,7 +60,7 @@ const AvatarFrameSchema = new Schema<IAvatarFrame>(
         },
         sourcePool: {
             type: String,
-            enum: ['chest', 'gacha', 'event', 'season_pass'],
+            enum: ['chest', 'gacha', 'event', 'season_pass', 'vip'],
             required: true,
         },
         visualMode: {

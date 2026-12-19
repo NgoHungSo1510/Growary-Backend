@@ -117,10 +117,14 @@ describe('GachaRevampService', () => {
                 isActive: true,
             };
 
-            (GachaWeeklyEvent.create as jest.Mock).mockResolvedValue(mockSavedEvent);
+            (GachaWeeklyEvent.findOneAndUpdate as jest.Mock).mockResolvedValue(mockSavedEvent);
 
             const result = await getOrCreateCurrentWeeklyEvent();
-            expect(GachaWeeklyEvent.create).toHaveBeenCalled();
+            expect(GachaWeeklyEvent.findOneAndUpdate).toHaveBeenCalledWith(
+                { weekStart: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+                { $setOnInsert: expect.objectContaining({ isActive: true, isDistributed: false }) },
+                { upsert: true, new: true }
+            );
             expect(result).toEqual(mockSavedEvent);
         });
     });

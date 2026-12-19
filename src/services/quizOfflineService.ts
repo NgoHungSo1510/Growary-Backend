@@ -13,6 +13,7 @@ import { scoreAnswer, summarizeAttempt, ScoredAnswer } from '../utils/quizScorin
 import { processLevelUp } from './levelService';
 import * as seasonPassHooks from './seasonPassHooks';
 import { getActiveQuizEvent, toQuizEventDTO } from './quizEventLifecycleService';
+import { getQuizStreakRewardConfig } from './quizStreakConfigService';
 
 export interface QuizCompleteResult {
     attemptId: string;
@@ -33,6 +34,39 @@ interface SampledQuestionDoc {
     correctIndex: number;
 }
 
+interface OfflineTopicDoc {
+    _id: mongoose.Types.ObjectId;
+    name: string;
+    description: string;
+    colorAccent: string;
+    iconName: string;
+    isActive: boolean;
+}
+
+async function sampleOfflineBundleForTopic(
+    topic: OfflineTopicDoc,
+    sampleSize: number
+): Promise<OfflineQuizTopicBundle> {
+    const questions = (await QuizQuestion.aggregate([
+        { $match: { topic: topic._id } },
+        { $sample: { size: sampleSize } },
+    ])) as SampledQuestionDoc[];
+    const mappedQuestions: OfflineQuizQuestionItem[] = questions.map((q) => ({
+        _id: q._id.toString(),
+        content: q.question,
+        imageUrl: null,
+        options: q.options as [string, string, string, string],
+        answerHash: crypto.createHash('sha256').update(`${q._id}:${q.correctIndex}:growary_v265`).digest('hex'),
+    }));
+    return {
+        topic: {
+            _id: topic._id.toString(), name: topic.name, description: topic.description,
+            colorAccent: topic.colorAccent, iconName: topic.iconName, isActive: topic.isActive,
+        } as QuizTopicDTO,
+        questions: mappedQuestions,
+    };
+}
+
 /**
  * Generates an offline quiz bundle with SHA-256 hashed answers for local validation.
  * Uses MongoDB $sample to pick random questions per topic and respects paused/expired events.
@@ -45,7 +79,10 @@ export async function getOfflineQuizPackForUser(
     _userId: string,
     now: Date = new Date()
 ): Promise<OfflineQuizPackResponse> {
-    const activeEvent = await getActiveQuizEvent(now);
+    const [activeEvent, streakRewardConfig] = await Promise.all([
+        getActiveQuizEvent(now),
+        getQuizStreakRewardConfig(),
+    ]);
 
     if (!activeEvent) {
         return {
@@ -54,44 +91,44 @@ export async function getOfflineQuizPackForUser(
             questionTimeSec: QUIZ_QUESTION_TIME_SEC,
             bundles: [],
             generatedAt: now.toISOString(),
+            streakRewardConfig,
         };
     }
 
-    const topics = await QuizTopic.find({ isActive: true }).limit(3);
-    const bundles: OfflineQuizTopicBundle[] = [];
     const sampleSize = activeEvent.questionsPerAttempt || 5;
+    const configuredTopicIds = activeEvent.topicIds?.length ? activeEvent.topicIds : null;
+    const bundles: OfflineQuizTopicBundle[] = [];
 
-    for (const topic of topics) {
-        const questions = (await QuizQuestion.aggregate([
-            { $match: { topic: topic._id } },
-            { $sample: { size: sampleSize } },
-        ])) as SampledQuestionDoc[];
-
-        const mappedQuestions: OfflineQuizQuestionItem[] = questions.map((q) => {
-            const hash = crypto
-                .createHash('sha256')
-                .update(`${q._id}:${q.correctIndex}:growary_v265`)
-                .digest('hex');
-            return {
-                _id: q._id.toString(),
-                content: q.question,
-                imageUrl: null,
-                options: q.options as [string, string, string, string],
-                answerHash: hash,
-            };
-        });
-
-        bundles.push({
-            topic: {
-                _id: topic._id.toString(),
-                name: topic.name,
-                description: topic.description,
-                colorAccent: topic.colorAccent,
-                iconName: topic.iconName,
-                isActive: topic.isActive,
-            } as QuizTopicDTO,
-            questions: mappedQuestions,
-        });
+    if (configuredTopicIds) {
+        const configuredTopics = (await QuizTopic.find({
+            isActive: true,
+            _id: { $in: configuredTopicIds },
+        })) as OfflineTopicDoc[];
+        for (const topic of configuredTopics) {
+            const bundle = await sampleOfflineBundleForTopic(topic, sampleSize);
+            if (bundle.questions.length >= sampleSize) {
+                bundles.push(bundle);
+                if (bundles.length >= 3) break;
+            }
+        }
+        if (bundles.length === 0) {
+            const activeTopics = (await QuizTopic.find({ isActive: true })) as OfflineTopicDoc[];
+            const fallbackPartial: OfflineQuizTopicBundle[] = [];
+            for (const topic of activeTopics) {
+                const bundle = await sampleOfflineBundleForTopic(topic, sampleSize);
+                if (fallbackPartial.length < 3) fallbackPartial.push(bundle);
+                if (bundle.questions.length >= sampleSize) {
+                    bundles.push(bundle);
+                    if (bundles.length >= 3) break;
+                }
+            }
+            if (bundles.length === 0) bundles.push(...fallbackPartial);
+        }
+    } else {
+        const topics = (await QuizTopic.find({ isActive: true }).limit(3)) as OfflineTopicDoc[];
+        for (const topic of topics) {
+            bundles.push(await sampleOfflineBundleForTopic(topic, sampleSize));
+        }
     }
 
     return {
@@ -100,6 +137,7 @@ export async function getOfflineQuizPackForUser(
         questionTimeSec: QUIZ_QUESTION_TIME_SEC,
         bundles,
         generatedAt: now.toISOString(),
+        streakRewardConfig,
     };
 }
 
@@ -117,8 +155,11 @@ export async function settleOfflineQuizAttempt(
     payload: OfflineQuizAttemptSyncPayload,
     now: Date = new Date()
 ): Promise<QuizCompleteResult> {
-    const user = await User.findById(userId);
-    const event = await QuizEvent.findById(payload.eventId);
+    const [user, event, streakConfig] = await Promise.all([
+        User.findById(userId),
+        QuizEvent.findById(payload.eventId),
+        getQuizStreakRewardConfig(),
+    ]);
     const rewardPerCorrect = event?.rewardPerCorrect ?? 50;
 
     const questionIds = payload.answers.map((a) => a.questionId);
@@ -149,6 +190,7 @@ export async function settleOfflineQuizAttempt(
             previousStreak: currentStreak,
             rewardPerCorrect,
             speedBonusAllowed: true,
+            streakConfig,
         });
         currentStreak = scored.streakCount;
         if (currentStreak > maxStreak) {
@@ -179,6 +221,7 @@ export async function settleOfflineQuizAttempt(
         questionsPerAttempt: event?.questionsPerAttempt ?? payload.answers.length,
         maxStreak,
         endReason: 'finished',
+        streakConfig,
     });
 
     const existingAttemptsCount = await QuizAttempt.countDocuments({

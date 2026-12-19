@@ -56,7 +56,13 @@ function serializeWeeklyTier(tier: IQuizWeeklyRewardTier): QuizWeeklyRewardTierD
     };
 }
 
-function serializeWeeklyRewards(rewards: IQuizWeeklyRewards): QuizWeeklyRewardsDTO {
+/**
+ * Serializes a Mongoose IQuizWeeklyRewards object into a QuizWeeklyRewardsDTO.
+ *
+ * @param rewards - Raw weekly rewards subdocument
+ * @returns Serialized QuizWeeklyRewardsDTO
+ */
+export function serializeWeeklyRewards(rewards: IQuizWeeklyRewards): QuizWeeklyRewardsDTO {
     return {
         top1: serializeWeeklyTier(rewards.top1),
         top2: serializeWeeklyTier(rewards.top2),
@@ -201,9 +207,10 @@ export async function setQuizEventStatus(
  * Maps a QuizEvent Mongoose document into a public QuizEventDTO.
  *
  * @param event - QuizEvent document
+ * @param topicNames - Optional hydrated topic names aligned with event.topicIds
  * @returns Serialized QuizEventDTO
  */
-export function toQuizEventDTO(event: IQuizEvent): QuizEventDTO {
+export function toQuizEventDTO(event: IQuizEvent, topicNames?: string[]): QuizEventDTO {
     return {
         _id: event._id.toString(),
         title: event.title,
@@ -225,5 +232,23 @@ export function toQuizEventDTO(event: IQuizEvent): QuizEventDTO {
         isDistributed: event.isDistributed,
         distributedAt: event.distributedAt ? event.distributedAt.toISOString() : null,
         pausedAt: event.pausedAt ? event.pausedAt.toISOString() : null,
+        ...(event.topicIds && event.topicIds.length > 0
+            ? {
+                  topicIds: event.topicIds.map((id) => id.toString()),
+                  ...(topicNames && topicNames.length > 0 ? { topicNames } : {}),
+              }
+            : {}),
+        ...(event.distributedWinners && event.distributedWinners.length > 0
+            ? {
+                  distributedWinners: [...event.distributedWinners]
+                      .sort((a, b) => a.rank - b.rank)
+                      .map((w) => ({
+                          rank: w.rank,
+                          userId: w.userId.toString(),
+                          username: w.username,
+                          score: w.score,
+                      })),
+              }
+            : {}),
     };
 }

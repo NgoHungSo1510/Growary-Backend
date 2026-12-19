@@ -3,6 +3,8 @@ import { QuizDifficulty } from '@shared';
 import { AuthRequest } from '../middleware/auth';
 import * as quizAdminService from '../services/quizAdminService';
 import * as quizWeeklyService from '../services/quizWeeklyService';
+import * as quizRewardQueueService from '../services/quizRewardQueueService';
+import * as quizStreakConfigService from '../services/quizStreakConfigService';
 
 /**
  * GET /admin/quiz/events
@@ -293,8 +295,9 @@ export const updateWeeklyConfig = async (
 };
 
 /**
- * POST /admin/quiz/events/create-weekly
- * Manually creates the current week's quiz contest with Top 1-2-3 rewards
+ * POST /admin/quiz/events/weekly (and /admin/quiz/events/create-weekly)
+ * Initiates fast weekly quiz creation: consumes oldest queued reward slot (201)
+ * or returns a pending_confirm preview slot when the queue is empty (202).
  */
 export const createWeeklyEvent = async (
     req: AuthRequest,
@@ -302,16 +305,27 @@ export const createWeeklyEvent = async (
     next: NextFunction
 ): Promise<void> => {
     try {
-        const event = await quizWeeklyService.createWeeklyQuizEventForCurrentWeek(
-            new Date(),
-            true,
-            req.body
-        );
-        res.status(201).json({ event });
+        const result = await quizRewardQueueService.initiateAdminWeeklyQuizCreation(req.body);
+        if (result.created) {
+            res.status(201).json({
+                message: 'Đã tạo cuộc thi Quiz tuần thành công.',
+                event: result.event,
+                ...(result.consumedSlotId ? { consumedSlotId: result.consumedSlotId } : {}),
+            });
+            return;
+        }
+        res.status(202).json({
+            requiresConfirmation: true,
+            message: result.message,
+            pendingSlot: result.pendingSlot,
+        });
     } catch (error) {
         next(error);
     }
 };
+
+/** Alias matching spec/brief naming for fast weekly quiz creation handler. */
+export const createWeeklyQuizEvent = createWeeklyEvent;
 
 /**
  * POST /admin/quiz/events/schedule-3-months
@@ -342,6 +356,40 @@ export const distributeWeeklyRewards = async (
     try {
         const outcome = await quizAdminService.distributeQuizEventRewards(req.params.id);
         res.json(outcome);
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * GET /admin/quiz/streak-config
+ * Reads the quiz streak milestones and perfect/speed bonus configuration
+ */
+export const getStreakConfig = async (
+    _req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const config = await quizStreakConfigService.getQuizStreakRewardConfig();
+        res.json({ config });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * PUT /admin/quiz/streak-config
+ * Updates the quiz streak milestones and perfect/speed bonus configuration
+ */
+export const updateStreakConfig = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const config = await quizStreakConfigService.updateQuizStreakRewardConfig(req.body);
+        res.json({ message: 'Đã lưu cấu hình thưởng streak & hoàn hảo Quiz.', config });
     } catch (error) {
         next(error);
     }

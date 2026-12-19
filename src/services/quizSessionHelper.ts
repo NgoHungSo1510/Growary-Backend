@@ -141,9 +141,13 @@ export function buildCompleteResult(
         maxStreak: attempt.maxStreak,
         speedAnswerCount: summary.speedAnswerCount,
         score: summary.score,
-        perfectBonus: summary.isPerfect
-            ? { tickets: 1, message: 'HOÀN HẢO! Nhận thêm 1 Vé Gacha!' }
-            : null,
+        perfectBonus:
+            summary.ticketsEarned > 0
+                ? {
+                      tickets: summary.ticketsEarned,
+                      message: `HOÀN HẢO! Nhận thêm ${summary.ticketsEarned} Vé Gacha!`,
+                  }
+                : null,
         levelUps,
         endReason: (attempt.endReason as QuizAttemptEndReason) ?? 'finished',
         alreadyCompleted,
@@ -167,9 +171,16 @@ export async function pickTopicAndQuestionsForAttempt(
     const countMap = new Map<string, number>(counts.map((c) => [c._id.toString(), c.count]));
 
     const allTopics = await QuizTopic.find({ isActive: true });
-    const eligibleTopics = allTopics.filter(
+    const allEligibleTopics = allTopics.filter(
         (t) => (countMap.get(t._id.toString()) ?? 0) >= event.questionsPerAttempt
     );
+    const configuredIds = event.topicIds?.length
+        ? new Set(event.topicIds.map((id) => id.toString()))
+        : null;
+    const restrictedTopics = configuredIds
+        ? allEligibleTopics.filter((t) => configuredIds.has(t._id.toString()))
+        : [];
+    const eligibleTopics = restrictedTopics.length > 0 ? restrictedTopics : allEligibleTopics;
 
     if (eligibleTopics.length === 0) {
         throw new AppError(
@@ -269,6 +280,7 @@ export function buildAlreadyCompletedResult(
         attempt.endReason === 'finished' &&
         attempt.totalCorrect === attempt.answers.length &&
         attempt.answers.length >= questionsPerAttempt;
+    const ticketsEarned = attempt.ticketsEarned ?? (isPerfect ? 1 : 0);
 
     return {
         totalCorrect: attempt.totalCorrect,
@@ -281,9 +293,13 @@ export function buildAlreadyCompletedResult(
         maxStreak: attempt.maxStreak,
         speedAnswerCount: attempt.speedAnswerCount,
         score: attempt.score,
-        perfectBonus: isPerfect
-            ? { tickets: 1, message: 'HOÀN HẢO! Nhận thêm 1 Vé Gacha!' }
-            : null,
+        perfectBonus:
+            ticketsEarned > 0
+                ? {
+                      tickets: ticketsEarned,
+                      message: `HOÀN HẢO! Nhận thêm ${ticketsEarned} Vé Gacha!`,
+                  }
+                : null,
         levelUps: [],
         endReason: (attempt.endReason as QuizAttemptEndReason) ?? 'finished',
         alreadyCompleted: true,
@@ -322,7 +338,10 @@ export async function grantAttemptRewards(
     if (summary.coinsEarned > 0 || summary.xpEarned > 0 || summary.ticketsEarned > 0) {
         await notifyRewardReceived({
             userId,
-            title: summary.ticketsEarned > 0 ? '🏆 Hoàn hảo Quiz! +1 Vé Gacha' : '🧠 Hoàn thành Quiz',
+            title:
+                summary.ticketsEarned > 0
+                    ? `🏆 Hoàn hảo Quiz! +${summary.ticketsEarned} Vé Gacha`
+                    : '🧠 Hoàn thành Quiz',
             message: `Đạt ${summary.totalCorrect}/${totalQuestions} câu: +${summary.coinsEarned} Xu, +${summary.xpEarned} XP${summary.ticketsEarned > 0 ? `, +${summary.ticketsEarned} Vé Gacha` : ''}.`,
             relatedId: attemptId,
         });

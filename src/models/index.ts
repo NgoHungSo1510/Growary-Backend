@@ -29,9 +29,10 @@ export { MysteryBox, IMysteryBox, IMysteryBoxReward, IMysteryBoxFrameDrop } from
 export { default as SpecialItem, ISpecialItem } from './SpecialItem';
 export { ShopEvent, IShopEvent } from './ShopEvent';
 export { SpecialItemConfig, ISpecialItemConfig } from './SpecialItemConfig';
-export { GachaWeeklyEvent, IGachaWeeklyEvent, IFeaturedBox, IWeeklyRewards, IWeeklyRewardTier } from './GachaWeeklyEvent';
+export { GachaWeeklyEvent, IGachaWeeklyEvent, IFeaturedBox, IWeeklyRewards, IWeeklyRewardTier, IWeeklyWinnerSummary } from './GachaWeeklyEvent';
 export { GachaLeaderboard, IGachaLeaderboard, LeaderboardRarity } from './GachaLeaderboard';
 export { SeasonPass, ISeasonPass } from './SeasonPass';
 export { UserPassProgress, IUserPassProgress, IUserQuestState } from './UserPassProgress';
 export { ProcessedAction, IProcessedAction } from './ProcessedAction';
 export { AvatarFrame, IAvatarFrame, IWeeklyRewardFrame } from './AvatarFrame';
+export { QuizRewardQueue, IQuizRewardQueue, IQuizContestProfile, IPendingQuizEventOptions } from './QuizRewardQueue';

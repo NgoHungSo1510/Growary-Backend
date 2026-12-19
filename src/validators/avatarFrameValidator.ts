@@ -7,7 +7,7 @@ const hexColorSchema = z
     .regex(/^#[0-9A-Fa-f]{6}$/, 'Màu HEX phải đúng định dạng #RRGGBB');
 
 const rarityEnum = z.enum(['common', 'rare', 'epic', 'legend']);
-const sourcePoolEnum = z.enum(['chest', 'gacha', 'event', 'season_pass']);
+const sourcePoolEnum = z.enum(['chest', 'gacha', 'event', 'season_pass', 'vip']);
 const visualModeEnum = z.enum(['solid', 'split', 'themed', 'animated']);
 const animationTypeEnum = z.enum(['none', 'spin', 'pulse', 'shimmer']);
 
