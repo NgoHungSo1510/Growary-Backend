@@ -1,9 +1,6 @@
 import mongoose, { Types } from 'mongoose';
 import type { QuizWeeklyRewardsDTO, QuizWeeklyRewardTierDTO } from '../shared/quiz';
-import type {
-    QuizContestProfileDTO, QuizRewardQueueAndHistoryResponseDTO, QuizRewardQueueSlotDTO,
-    QuizWeeklyHistoryItemDTO, WeeklyWinnerSummaryDTO,
-} from '../shared/weeklyRewardPool';
+import type { QuizContestProfileDTO, QuizRewardQueueAndHistoryResponseDTO, QuizRewardQueueSlotDTO, QuizWeeklyHistoryItemDTO, WeeklyWinnerSummaryDTO } from '../shared/weeklyRewardPool';
 import { IQuizEvent, IQuizRewardQueue, QuizAttempt, QuizEvent, QuizRewardQueue, User } from '../models';
 import type { IQuizWeeklyRewards, IQuizWeeklyRewardTier } from '../models/QuizEvent';
 import type { IPendingQuizEventOptions, IQuizContestProfile } from '../models/QuizRewardQueue';
@@ -28,19 +25,15 @@ const extractFrameIds = (r?: IQuizWeeklyRewards | QuizWeeklyRewardsDTO | null): 
 
 const toObjectIds = (ids: ReadonlyArray<string>): Types.ObjectId[] =>
     ids.filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
-
 const toModelWeeklyRewards = (r: QuizWeeklyRewardsDTO): IQuizWeeklyRewards => {
     const mapTier = (t: QuizWeeklyRewardTierDTO): IQuizWeeklyRewardTier => ({
         box: { ...(t.box.boxId && Types.ObjectId.isValid(t.box.boxId) ? { boxId: new Types.ObjectId(t.box.boxId) } : {}), name: t.box.name, rarity: t.box.rarity, ...(t.box.color ? { color: t.box.color } : {}) },
-        coins: t.coins, xp: t.xp, tickets: t.tickets,
-        frame: t.frame ? { ...t.frame, colors: Array.isArray(t.frame.colors) ? [...t.frame.colors] : ['#6366F1'] } : null,
+        coins: t.coins, xp: t.xp, tickets: t.tickets, frame: t.frame ? { ...t.frame, colors: Array.isArray(t.frame.colors) ? [...t.frame.colors] : ['#6366F1'] } : null,
     });
     return { top1: mapTier(r.top1), top2: mapTier(r.top2), top3: mapTier(r.top3) };
 };
-
 const toModelProfile = (p: QuizContestProfileDTO): IQuizContestProfile => ({
-    questionsPerAttempt: p.questionsPerAttempt, rewardPerCorrect: p.rewardPerCorrect,
-    topicIds: toObjectIds(p.topicIds), topicNames: [...p.topicNames],
+    questionsPerAttempt: p.questionsPerAttempt, rewardPerCorrect: p.rewardPerCorrect, topicIds: toObjectIds(p.topicIds), topicNames: [...p.topicNames],
 });
 
 const toQuizQueueSlotDTO = (doc: IQuizRewardQueue): QuizRewardQueueSlotDTO => ({
@@ -173,20 +166,23 @@ export async function cancelPendingQuizSlot(slotId: string): Promise<void> {
 
 /** Atomically claims the oldest `'queued'` Quiz reward slot in FIFO order. @returns Claimed slot document or null if queue is empty */
 export async function claimOldestQueuedSlot(): Promise<IQuizRewardQueue | null> {
-    if (!QuizRewardQueue || typeof QuizRewardQueue.findOneAndUpdate !== 'function') return null;
-    return QuizRewardQueue.findOneAndUpdate({ status: 'queued' }, { $set: { status: 'consumed', consumedAt: new Date() } }, { sort: { createdAt: 1 }, new: true });
+    return QuizRewardQueue && typeof QuizRewardQueue.findOneAndUpdate === 'function'
+        ? QuizRewardQueue.findOneAndUpdate({ status: 'queued' }, { $set: { status: 'consumed', consumedAt: new Date() } }, { sort: { createdAt: 1 }, new: true })
+        : null;
 }
 
 /** Rolls a claimed Quiz reward slot back to `'queued'` if subsequent QuizEvent creation fails. @param slotId - Claimed slot ID */
 export async function releaseClaimedSlot(slotId: string | Types.ObjectId): Promise<void> {
-    if (!QuizRewardQueue || typeof QuizRewardQueue.findByIdAndUpdate !== 'function') return;
-    await QuizRewardQueue.findByIdAndUpdate(slotId, { $set: { status: 'queued' }, $unset: { consumedAt: 1, quizEventId: 1, quizEventTitle: 1 } });
+    if (QuizRewardQueue && typeof QuizRewardQueue.findByIdAndUpdate === 'function') {
+        await QuizRewardQueue.findByIdAndUpdate(slotId, { $set: { status: 'queued' }, $unset: { consumedAt: 1, quizEventId: 1, quizEventTitle: 1 } });
+    }
 }
 
-/** Links a consumed Quiz reward slot to the created QuizEvent's ID and title. @param slotId - Slot ID @param quizEventId - Event ID @param quizEventTitle - Event title @returns Updated slot or null */
+/** Links a consumed Quiz reward slot to the created QuizEvent's ID and title (non-fatal on transient DB error). @param slotId - Slot ID @param quizEventId - Event ID @param quizEventTitle - Event title @returns Updated slot or null */
 export async function linkClaimedSlotToEvent(slotId: string | Types.ObjectId, quizEventId: Types.ObjectId, quizEventTitle: string): Promise<IQuizRewardQueue | null> {
     if (!QuizRewardQueue || typeof QuizRewardQueue.findByIdAndUpdate !== 'function') return null;
-    return QuizRewardQueue.findByIdAndUpdate(slotId, { $set: { quizEventId, quizEventTitle } }, { new: true });
+    try { return await QuizRewardQueue.findByIdAndUpdate(slotId, { $set: { quizEventId, quizEventTitle } }, { new: true }); }
+    catch (error) { console.warn('[QuizRewardQueue] Non-fatal error linking consumed slot to QuizEvent:', error); return null; }
 }
 
 /** Confirms a `'pending_confirm'` slot, creates the weekly QuizEvent with exact rewards + profile, and marks the slot `'consumed'`. @param slotId - Pending slot ID @param now - Reference timestamp @param extra - Optional overrides @returns Created event and consumed slot DTO */
@@ -202,8 +198,9 @@ export async function confirmPendingQuizSlotAndCreateEvent(
     const topicIds = (extra?.topicIds?.length ? extra.topicIds : undefined)
         ?? (saved?.topicIds?.length ? saved.topicIds.map((id) => String(id)) : undefined)
         ?? (claimed.pendingProfile?.topicIds?.length ? claimed.pendingProfile.topicIds.map((id) => String(id)) : undefined);
+    let event: IQuizEvent | null;
     try {
-        const event = await createWeeklyQuizEventForCurrentWeek(now, true, {
+        event = await createWeeklyQuizEventForCurrentWeek(now, true, {
             title: extra?.title ?? saved?.title, description: extra?.description ?? saved?.description,
             maxAttemptsPerUser: extra?.maxAttemptsPerUser ?? saved?.maxAttemptsPerUser, attemptCooldownHours: extra?.attemptCooldownHours ?? saved?.attemptCooldownHours,
             questionsPerAttempt: extra?.questionsPerAttempt ?? saved?.questionsPerAttempt ?? claimed.pendingProfile?.questionsPerAttempt,
@@ -211,12 +208,12 @@ export async function confirmPendingQuizSlotAndCreateEvent(
             topicIds, weeklyRewards: serializeWeeklyRewards(claimed.weeklyRewards),
         });
         if (!event) throw new AppError(409, 'Không thể tạo cuộc thi Quiz tuần.', 'QUIZ_WEEKLY_ALREADY_EXISTS');
-        const linked = await linkClaimedSlotToEvent(claimed._id, event._id, event.title);
-        return { event, slot: toQuizQueueSlotDTO(linked ?? claimed) };
     } catch (error) {
         await QuizRewardQueue.findByIdAndUpdate(claimed._id, { $set: { status: 'pending_confirm' }, $unset: { consumedAt: 1, quizEventId: 1, quizEventTitle: 1 } });
         throw error;
     }
+    const linked = await linkClaimedSlotToEvent(claimed._id, event._id, event.title);
+    return { event, slot: toQuizQueueSlotDTO(linked ?? claimed) };
 }
 
 /** Admin fast-create entry point: validates preconditions first, consumes FIFO queued slot (201), or prepares `'pending_confirm'` slot when empty (202). @param options - Optional overrides @param now - Reference timestamp @returns Creation or pending-confirm result */
@@ -229,9 +226,10 @@ export async function initiateAdminWeeklyQuizCreation(options?: CreateWeeklyQuiz
     }
     const claimedSlot = await claimOldestQueuedSlot();
     if (claimedSlot) {
+        let event: IQuizEvent | null;
         try {
             const profile = await rollQuizContestProfile(extractProfileOverrides(options));
-            const event = await createWeeklyQuizEventForCurrentWeek(now, true, {
+            event = await createWeeklyQuizEventForCurrentWeek(now, true, {
                 ...options,
                 questionsPerAttempt: options?.questionsPerAttempt ?? (profile.topicIds.length > 0 ? profile.questionsPerAttempt : undefined),
                 rewardPerCorrect: options?.rewardPerCorrect ?? (profile.topicIds.length > 0 ? profile.rewardPerCorrect : undefined),
@@ -239,12 +237,12 @@ export async function initiateAdminWeeklyQuizCreation(options?: CreateWeeklyQuiz
                 weeklyRewards: serializeWeeklyRewards(claimedSlot.weeklyRewards),
             });
             if (!event) throw new AppError(409, 'Không thể tạo cuộc thi Quiz tuần.', 'QUIZ_WEEKLY_ALREADY_EXISTS');
-            await linkClaimedSlotToEvent(claimedSlot._id, event._id, event.title);
-            return { created: true, event, consumedSlotId: String(claimedSlot._id) };
         } catch (error) {
             await releaseClaimedSlot(claimedSlot._id);
             throw error;
         }
+        await linkClaimedSlotToEvent(claimedSlot._id, event._id, event.title);
+        return { created: true, event, consumedSlotId: String(claimedSlot._id) };
     }
     await QuizRewardQueue.deleteMany({ status: 'pending_confirm' });
     const excludeFrameIds = await collectReservedWeeklyFrameIds({ now });

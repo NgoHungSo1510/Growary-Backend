@@ -1071,4 +1071,86 @@ describe('V3.4 Task 4: Quiz 3-Slot Reward Queue, Contest Profile Randomizer, Jum
         expect(confirmRes.body.event).toBeDefined();
         expect(confirmRes.body.slot.status).toBe('consumed');
     });
+
+    it('10. getOfflineQuizPackForUser skips active under-populated configured topics (no premature limit(3)) and falls back to active topics when none meet sampleSize', async () => {
+        const userId = new mongoose.Types.ObjectId().toString();
+        const range = getQuizWeekRange(monday);
+        // Topics 0, 1, 2 are active with < 5 questions; Topic 3 is active with 6 questions; Topic 4 is active with 7 questions (unconfigured)
+        const topics = seedTopicsWithQuestions([2, 0, 3, 6, 7]);
+
+        // Case A: 4 configured topics where first 3 are under-populated (< 5) and 4th has 6 -> must NOT drop 4th via premature limit(3)
+        await QuizEvent.create({
+            title: 'Mixed Configured Offline Contest',
+            startTime: range.startTime,
+            endTime: range.endTime,
+            status: 'active',
+            questionsPerAttempt: 5,
+            rewardPerCorrect: 50,
+            topicIds: [topics[0]._id, topics[1]._id, topics[2]._id, topics[3]._id],
+        });
+
+        const packA = await getOfflineQuizPackForUser(userId, monday);
+        expect(packA.hasActiveEvent).toBe(true);
+        expect(packA.bundles).toHaveLength(1);
+        expect(packA.bundles[0].topic._id).toBe(String(topics[3]._id));
+        expect(packA.bundles[0].questions).toHaveLength(5);
+
+        // Case B: Only under-populated active topic(s) configured -> falls back cleanly to active topics with sufficient questions
+        stores.quizEvents.length = 0;
+        await QuizEvent.create({
+            title: 'Under-Populated Configured Offline Contest',
+            startTime: range.startTime,
+            endTime: range.endTime,
+            status: 'active',
+            questionsPerAttempt: 5,
+            rewardPerCorrect: 50,
+            topicIds: [topics[0]._id, topics[1]._id],
+        });
+
+        const packB = await getOfflineQuizPackForUser(userId, monday);
+        expect(packB.hasActiveEvent).toBe(true);
+        expect(packB.bundles.length).toBeGreaterThanOrEqual(1);
+        expect(packB.bundles.some((b) => b.topic._id === String(topics[3]._id) || b.topic._id === String(topics[4]._id))).toBe(true);
+        expect(packB.bundles.every((b) => b.questions.length >= 5)).toBe(true);
+    });
+
+    it('11. Non-fatal linkClaimedSlotToEvent DB failure after QuizEvent.create succeeds NEVER rolls consumed slot back to queued or pending_confirm', async () => {
+        const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        seedTopicsWithQuestions([10, 10, 10]);
+
+        // Case A: initiateAdminWeeklyQuizCreation with a queued slot -> link fails transiently after QuizEvent.create
+        const queued = await enqueueManualQuizRewardSlot();
+        (QuizRewardQueue.findByIdAndUpdate as jest.Mock).mockRejectedValueOnce(new Error('Transient link failure'));
+
+        const fastRes = await initiateAdminWeeklyQuizCreation(undefined, monday);
+        expect(fastRes.created).toBe(true);
+        expect(stores.quizEvents).toHaveLength(1);
+        expect(stores.quizQueue.find((q) => String(q._id) === queued._id)?.status).toBe('consumed');
+
+        // Case B: confirmPendingQuizSlotAndCreateEvent -> link fails transiently after QuizEvent.create
+        stores.quizEvents.length = 0;
+        stores.quizQueue.length = 0;
+        const pendingRes = await initiateAdminWeeklyQuizCreation(undefined, monday);
+        expect(pendingRes.created).toBe(false);
+        if (pendingRes.created) return;
+
+        (QuizRewardQueue.findByIdAndUpdate as jest.Mock).mockRejectedValueOnce(new Error('Transient confirm link failure'));
+        const confirmed = await confirmPendingQuizSlotAndCreateEvent(pendingRes.pendingSlot._id, monday);
+        expect(confirmed.event).toBeDefined();
+        expect(confirmed.slot.status).toBe('consumed');
+        expect(stores.quizQueue.find((q) => String(q._id) === pendingRes.pendingSlot._id)?.status).toBe('consumed');
+
+        // Case C: createWeeklyQuizEventForCurrentWeek -> link fails transiently after QuizEvent.create
+        stores.quizEvents.length = 0;
+        stores.quizQueue.length = 0;
+        const queued2 = await enqueueManualQuizRewardSlot();
+        (QuizRewardQueue.findByIdAndUpdate as jest.Mock).mockRejectedValueOnce(new Error('Transient weekly link failure'));
+
+        const createdWeekly = await createWeeklyQuizEventForCurrentWeek(monday, true);
+        expect(createdWeekly).toBeDefined();
+        expect(stores.quizQueue.find((q) => String(q._id) === queued2._id)?.status).toBe('consumed');
+
+        expect(warnSpy).toHaveBeenCalled();
+        warnSpy.mockRestore();
+    });
 });

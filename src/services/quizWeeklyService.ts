@@ -172,6 +172,7 @@ export async function createWeeklyQuizEventForCurrentWeek(
 
     const { weekStart, weekEnd, startTime, endTime } = range;
     const claimedSlot = options?.weeklyRewards ? null : await claimOldestQueuedSlot();
+    let created: IQuizEvent;
     try {
         const weeklyRewards = options?.weeklyRewards
             ?? (claimedSlot ? serializeWeeklyRewards(claimedSlot.weeklyRewards) : await generateQuizWeeklyRewards());
@@ -186,7 +187,7 @@ export async function createWeeklyQuizEventForCurrentWeek(
             ? profile.topicIds.filter((id) => mongoose.Types.ObjectId.isValid(id)).map((id) => new mongoose.Types.ObjectId(id))
             : [];
 
-        const created = await QuizEvent.create({
+        created = await QuizEvent.create({
             title: options?.title?.trim() || `Đấu Trường Tri Thức Tuần (${weekStart})`,
             description: options?.description ?? 'Cuộc thi Quiz hàng tuần — Đua Top 1–2–3 nhận Rương Thần Bí, Xu, EXP và Vé Gacha!',
             startTime, endTime, status: 'active',
@@ -198,8 +199,6 @@ export async function createWeeklyQuizEventForCurrentWeek(
             ...(topicObjectIds.length > 0 ? { topicIds: topicObjectIds } : {}),
             isWeekly: true, weekStart, weekEnd, weeklyRewards, isDistributed: false, distributedAt: null,
         });
-        if (claimedSlot) await linkClaimedSlotToEvent(claimedSlot._id, created._id, created.title);
-        return created;
     } catch (error: unknown) {
         if (claimedSlot) await releaseClaimedSlot(claimedSlot._id);
         if (isDuplicateKeyError(error)) {
@@ -208,6 +207,8 @@ export async function createWeeklyQuizEventForCurrentWeek(
         }
         throw error;
     }
+    if (claimedSlot) await linkClaimedSlotToEvent(claimedSlot._id, created._id, created.title);
+    return created;
 }
 
 /**
@@ -365,6 +366,7 @@ export async function scheduleThreeMonthQuizSeries(
         const isCurrentWindow = startTime.getTime() <= now.getTime() && now.getTime() < endTime.getTime();
         const status = isCurrentWindow && !hasActiveEvent ? 'active' : 'upcoming';
         const claimedSlot = await claimOldestQueuedSlot();
+        let created: IQuizEvent;
         try {
             const weeklyRewards = claimedSlot
                 ? serializeWeeklyRewards(claimedSlot.weeklyRewards)
@@ -377,7 +379,7 @@ export async function scheduleThreeMonthQuizSeries(
             const topicObjectIds = useRolledProfile
                 ? profile.topicIds.filter((id) => mongoose.Types.ObjectId.isValid(id)).map((id) => new mongoose.Types.ObjectId(id))
                 : [];
-            const created = await QuizEvent.create({
+            created = await QuizEvent.create({
                 title: `${template.title} (${weekStart})`,
                 description: template.description,
                 startTime, endTime, status,
@@ -389,10 +391,6 @@ export async function scheduleThreeMonthQuizSeries(
                 ...(topicObjectIds.length > 0 ? { topicIds: topicObjectIds } : {}),
                 isWeekly: true, weekStart, weekEnd, weeklyRewards, isDistributed: false, distributedAt: null,
             });
-            if (claimedSlot) await linkClaimedSlotToEvent(claimedSlot._id, created._id, created.title);
-            if (status === 'active') hasActiveEvent = true;
-            createdWeeks.push(weekStart);
-            events.push(created);
         } catch (error: unknown) {
             if (claimedSlot) await releaseClaimedSlot(claimedSlot._id);
             if (isDuplicateKeyError(error)) {
@@ -401,6 +399,10 @@ export async function scheduleThreeMonthQuizSeries(
             }
             throw error;
         }
+        if (claimedSlot) await linkClaimedSlotToEvent(claimedSlot._id, created._id, created.title);
+        if (status === 'active') hasActiveEvent = true;
+        createdWeeks.push(weekStart);
+        events.push(created);
     }
 
     return { createdCount: events.length, skippedCount: skippedWeeks.length, createdWeeks, skippedWeeks, events };
